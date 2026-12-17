@@ -179,3 +179,26 @@ cython_debug/
 #  refer to https://docs.cursor.com/context/ignore-files
 .cursorignore
 .cursorindexingignore
+# OgmaLab projects and the files created next to them
+*.qntq
+*.qntq-journal
+OgmaLab_*.wav
+OgmaLab_*.fif
+OgmaLab_*.csv
+OgmaLab_pub_*.png
+*_eeg/
+
+# Exports
+*.docx
+resultats*.html
+results*.html
+
+# Editors, OS and release archives
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.zip
+
+# Keep the Windows build recipe (the template above ignores *.spec)
+!OgmaLab.spec

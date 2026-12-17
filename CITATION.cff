@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use OgmaLab in your research, please cite it as below."
+title: "OgmaLab"
+abstract: "Desktop application for qualitative, quantitative, mixed-methods, EEG, eye-tracking and randomized clinical trial analysis."
+type: software
+authors:
+  - family-names: "Cotes-Turpin"
+    given-names: "Casey"
+version: "1.1.0"
+date-released: "2026-12-17"
+license: GPL-3.0-or-later
+repository-code: "https://github.com/caseycotes-turpin/OgmaLab"
+url: "https://github.com/caseycotes-turpin/OgmaLab"
+keywords:
+  - qualitative analysis
+  - statistics
+  - mixed methods
+  - EEG
+  - eye tracking
+  - randomized controlled trials

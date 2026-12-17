@@ -1,0 +1,316 @@
+"""OgmaLab – threads d'arrière-plan (IA, transcription, serveur Flask, mise à jour)."""
+from i18n import tr, trf  # noqa: E402,F401
+import json
+import logging
+import re
+
+import requests
+from PySide6.QtCore import QThread, Signal
+
+from db_manager import DatabaseManager, format_citation
+
+OLLAMA_URL = "http://localhost:11434/api/generate"
+OLLAMA_MODEL = "llama3"
+APP_VERSION = "1.1.0"
+# Adresse de vérification des mises à jour. Vide = aucune vérification. Deux formats acceptés :
+# l'API GitHub « releases/latest » (tag_name, html_url) ou un JSON {"version": "1.2.0", "url": "..."}.
+UPDATE_URL = "https://api.github.com/repos/caseycotes-turpin/OgmaLab/releases/latest"
+CROSSREF_URL = "https://api.crossref.org/works/{0}"
+log = logging.getLogger("ogmalab")
+
+
+def _ollama(prompt, as_json=False, num_ctx=8192, timeout=600):
+    payload = {"model": OLLAMA_MODEL, "prompt": prompt, "stream": False, "options": {"num_ctx": num_ctx}}
+    if as_json:
+        payload["format"] = "json"
+    r = requests.post(OLLAMA_URL, json=payload, timeout=timeout)
+    r.raise_for_status()
+    return r.json().get("response", "")
+
+
+def parse_codes_json(raw):
+    """Extrait une liste [{'theme':..., 'quote':...}] d'une réponse JSON (tolérante)."""
+    data = None
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        m = re.search(r"[\[{].*[\]}]", raw, re.S)
+        if m:
+            try:
+                data = json.loads(m.group(0))
+            except ValueError:
+                data = None
+    if isinstance(data, dict):
+        lst = next((v for v in data.values() if isinstance(v, list)), None)
+        data = lst if lst is not None else ([data] if "theme" in data else [])
+    out = []
+    for item in data or []:
+        if isinstance(item, dict):
+            theme = str(item.get("theme") or item.get("theme_name") or "").strip()
+            quote = str(item.get("quote") or item.get("citation") or "").strip()
+            if theme and quote:
+                out.append({"theme": theme, "quote": quote})
+    return out
+
+
+# ====================================================================== IA (Ollama)
+class AIWorker(QThread):
+    result = Signal(str)             # réponse du chat
+    codes_ready = Signal(list)       # auto-codage : [{'theme','quote'}]
+    progress = Signal(int, int)      # bloc courant, total
+    error = Signal(str)
+
+    def __init__(self, mode, text="", question="", parent=None):
+        super().__init__(parent)
+        self.mode, self.text, self.question = mode, text, question
+
+    def run(self):
+        try:
+            if self.mode == "chat":
+                prompt = (trf("Tu es un assistant d'analyse qualitative pour la recherche académique. Réponds en français, en t'appuyant uniquement sur le document.\n\n--- DOCUMENT ---\n{0}\n--- FIN ---\n\nQuestion : {1}", self.text[:12000], self.question))
+                self.result.emit(_ollama(prompt))
+            else:
+                self._autocode()
+        except Exception as exc:  # réseau, Ollama absent, etc.
+            self.error.emit(trf("Ollama : {0}", exc))
+
+    def _autocode(self):
+        chunks = [self.text[i:i + 1500] for i in range(0, len(self.text), 1500)]
+        all_codes = []
+        for idx, chunk in enumerate(chunks):
+            if self.isInterruptionRequested():
+                break
+            prompt = (
+                trf("Tu es un codeur qualitatif. Analyse l'extrait et identifie les thèmes principaux. Pour chaque thème, donne une citation EXACTE, copiée mot pour mot de l'extrait (sans la modifier ni la reformuler). Réponds UNIQUEMENT avec un JSON strict de la forme : [{{\"theme\": \"Nom du thème\", \"citation\": \"citation exacte\"}}]\n\nEXTRAIT :\n{0}", chunk)
+            )
+            try:
+                all_codes.extend(parse_codes_json(_ollama(prompt, as_json=True)))
+            except requests.RequestException as exc:
+                self.error.emit(trf("Ollama : {0}", exc))
+                return
+            self.progress.emit(idx + 1, len(chunks))
+        self.codes_ready.emit(all_codes)
+
+
+# ====================================================================== Tuteur pédagogique (Ollama)
+TUTOR_LEVELS = {
+    "Débutant": tr("un·e débutant·e en recherche : vocabulaire simple, définitions des termes techniques, exemples concrets, une idée à la fois"),
+    "Intermédiaire": tr("un·e étudiant·e qui connaît les bases de la méthodologie : vocabulaire disciplinaire, justification des choix méthodologiques"),
+    "Avancé": tr("un·e chercheur·se expérimenté·e : réponses précises et nuancées, hypothèses, limites, alternatives et références méthodologiques"),
+}
+
+
+def build_tutor_prompt(level, context, history, question):
+    """Prompt du tuteur : pédagogie adaptée au niveau, aucun chiffre inventé, français uniquement."""
+    hist = "\n".join(f"{'Apprenant' if who == 'user' else 'Tuteur'} : {txt}" for who, txt in history[-8:])
+    return (
+        trf("Tu es le tuteur pédagogique intégré au logiciel OgmaLab (analyse qualitative, multimédia et quantitative). Tu aides la personne à apprendre à utiliser le logiciel ET à mener une analyse de données de recherche rigoureuse.\nAdapte tes explications à {0}.\nRègles impératives :\n1. Réponds toujours en français, en 250 mots au maximum sauf si on te demande plus de détails.\n2. N'invente JAMAIS de chiffres : tout nombre cité (moyenne, p, F, t, r, N…) doit figurer tel quel dans le CONTEXTE ci-dessous. S'il manque une information, dis-le et indique où la trouver dans OgmaLab.\n3. Enseigne plutôt que de faire à la place : explique le raisonnement, pose au besoin une question de réflexion, et indique l'étape suivante dans OgmaLab (menus, onglets, boutons).\n4. Signale les hypothèses à vérifier et les limites d'interprétation (corrélation ≠ causalité, significativité ≠ importance, taille d'effet, saturation, réflexivité…).\n5. Si la question sort du champ de la recherche ou du logiciel, recentre poliment.\n\n--- CONTEXTE (ce que la personne voit dans OgmaLab) ---\n{1}\n--- FIN DU CONTEXTE ---\n\n", TUTOR_LEVELS.get(level, TUTOR_LEVELS['Intermédiaire']), context[:9000])
+        + (trf("--- ÉCHANGES PRÉCÉDENTS ---\n{0}\n--- FIN ---\n\n", hist) if hist else "")
+        + trf("Question de l'apprenant : {0}\n\nRéponse du tuteur :", question)
+    )
+
+
+class TutorWorker(QThread):
+    answer = Signal(str)
+    error = Signal(str)
+
+    def __init__(self, prompt, parent=None):
+        super().__init__(parent)
+        self.prompt = prompt
+
+    def run(self):
+        try:
+            text = _ollama(self.prompt, num_ctx=8192, timeout=300).strip()
+            self.answer.emit(text or tr("(Le modèle n'a renvoyé aucune réponse.)"))
+        except requests.ConnectionError:
+            self.error.emit(trf("Ollama ne répond pas. Lancez Ollama (http://localhost:11434) avec le modèle « {0} », ou consultez la leçon écrite en attendant.", OLLAMA_MODEL))
+        except Exception as exc:
+            self.error.emit(trf("Tuteur indisponible : {0}", exc))
+
+
+# ====================================================================== EEG (calculs longs)
+class EEGWorker(QThread):
+    """Exécute une fonction de calcul EEG (lecture + prétraitement + analyse) hors du fil de l'interface."""
+    done = Signal(object)
+    error = Signal(str)
+
+    def __init__(self, func, parent=None):
+        super().__init__(parent)
+        self.func = func
+
+    def run(self):
+        try:
+            self.done.emit(self.func())
+        except Exception as exc:     # message affiché à l'utilisateur, la pile reste dans la console
+            import traceback
+            traceback.print_exc()
+            self.error.emit(str(exc) or exc.__class__.__name__)
+
+
+AnalysisWorker = EEGWorker      # même mécanisme pour l'oculométrie
+
+
+# ====================================================================== Transcription + diarisation
+class TranscribeWorker(QThread):
+    status = Signal(str)
+    done = Signal(int, str, bool)    # doc_id, texte, diarisation_utilisée
+    error = Signal(str)
+
+    def __init__(self, media_path, doc_id, parent=None):
+        super().__init__(parent)
+        self.media_path, self.doc_id = media_path, doc_id
+
+    def run(self):
+        try:
+            import whisper
+        except ImportError:
+            self.error.emit(tr("La transcription n'est pas incluse dans cette version de OgmaLab (Whisper non installé). Installez OgmaLab depuis le code source avec « pip install openai-whisper » pour l'utiliser."))
+            return
+        try:
+            self.status.emit(tr("Chargement du modèle Whisper (small)…"))
+            model = whisper.load_model("small")
+            self.status.emit(tr("Transcription en cours…"))
+            result = model.transcribe(self.media_path, verbose=False)
+            lines = []
+            for seg in result.get("segments", []):
+                s = int(seg["start"])
+                lines.append(f"[{s // 60:02d}:{s % 60:02d}] {seg['text'].strip()}")
+            raw_transcript = "\n".join(lines)
+            if not raw_transcript.strip():
+                self.error.emit(tr("Aucun contenu parlé détecté."))
+                return
+        except Exception as exc:
+            self.error.emit(trf("Whisper : {0}", exc))
+            return
+
+        used_ai = False
+        final_text = raw_transcript
+        try:
+            self.status.emit(tr("Identification des locuteurs (Ollama)…"))
+            prompt = (
+                trf("Voici une transcription horodatée. Ta SEULE tâche est d'ajouter, au début de chaque ligne après l'horodatage, l'étiquette du locuteur (Locuteur 1, Locuteur 2, …).\nRÈGLES STRICTES : n'effectue AUCUN résumé, ne raccourcis RIEN, ne reformule RIEN, ne supprime aucune ligne, conserve tous les horodatages [MM:SS] et chaque mot exactement. Retourne la transcription COMPLÈTE, sans commentaire ni introduction.\n\n{0}", raw_transcript)
+            )
+            processed_text = _ollama(prompt, num_ctx=16384).strip()
+            # Sécurité anti-résumé : une réponse trop courte est rejetée -> zéro perte de données.
+            if len(processed_text) < len(raw_transcript) * 0.8:
+                final_text = raw_transcript
+            else:
+                final_text, used_ai = processed_text, True
+        except Exception:
+            final_text = raw_transcript
+        self.done.emit(self.doc_id, final_text, used_ai)
+
+
+# ====================================================================== Serveur Flask local
+class APIServerWorker(QThread):
+    error = Signal(str)
+
+    def __init__(self, db_path, host="127.0.0.1", port=8000, parent=None):
+        super().__init__(parent)
+        self.db_path, self.host, self.port = db_path, host, port
+        self._server = None
+
+    def run(self):
+        try:
+            from flask import Flask, jsonify, request
+            from flask_cors import CORS
+            from werkzeug.serving import make_server
+        except ImportError as exc:
+            self.error.emit(trf("Flask indisponible : {0}", exc))
+            return
+
+        app = Flask(__name__)
+        CORS(app)
+
+        def load_entries(keys=None):
+            db = DatabaseManager(self.db_path)   # connexion propre à ce thread
+            try:
+                rows = [dict(r) for r in db.get_bibliography()]
+            finally:
+                db.close()
+            if keys:
+                rows = [r for r in rows if r["citation_key"] in keys]
+            return rows
+
+        @app.get("/api/bibliography")
+        def bibliography():
+            return jsonify(load_entries())
+
+        @app.post("/api/generate_bib")
+        def generate_bib():
+            data = request.get_json(silent=True) or {}
+            style = data.get("style", "APA 7e")
+            entries = load_entries(data.get("keys"))
+            items = [format_citation(e, style, i + 1) for i, e in enumerate(entries)]
+            return jsonify({"style": style, "count": len(items), "references": items,
+                            "html": "".join(f"<p>{i}</p>" for i in items)})
+
+        try:
+            self._server = make_server(self.host, self.port, app, threaded=True)
+        except OSError as exc:
+            self.error.emit(trf("Serveur API non démarré ({0}:{1}) : {2}", self.host, self.port, exc))
+            return
+        self._server.serve_forever()
+
+    def stop(self):
+        if self._server is not None:
+            self._server.shutdown()
+
+
+# ====================================================================== Mise à jour
+class UpdateCheckerWorker(QThread):
+    updateAvailable = Signal(str, str)   # version, url
+
+    @staticmethod
+    def _tuple(v):
+        return tuple(int(x) for x in re.findall(r"\d+", v))
+
+    def run(self):
+        if not UPDATE_URL:
+            return
+        try:
+            r = requests.get(UPDATE_URL, timeout=5, headers={"Accept": "application/vnd.github+json"})
+            r.raise_for_status()
+            data = r.json()
+        except (requests.RequestException, ValueError) as exc:
+            # Hors ligne ou adresse indisponible : l'utilisateur n'a rien à faire, on le note seulement.
+            log.warning("Vérification des mises à jour impossible : %s", exc)
+            return
+        version = str(data.get("version") or data.get("tag_name") or "")
+        url = str(data.get("url") if "version" in data else data.get("html_url") or "")
+        if version and self._tuple(version) > self._tuple(APP_VERSION):
+            self.updateAvailable.emit(version, url)
+
+
+# ====================================================================== Métadonnées Crossref
+class CrossrefWorker(QThread):
+    """Interroge Crossref pour un DOI hors du fil de l'interface ; émet (doc_id, champs) ou (doc_id, message)."""
+    found = Signal(int, dict)
+    failed = Signal(int, str)
+
+    def __init__(self, doc_id, doi, parent=None):
+        super().__init__(parent)
+        self.doc_id, self.doi = doc_id, doi
+
+    def run(self):
+        try:
+            r = requests.get(CROSSREF_URL.format(self.doi), timeout=10, headers={"User-Agent": f"OgmaLab/{APP_VERSION}"})
+            r.raise_for_status()
+            msg = r.json().get("message", {})
+        except (requests.RequestException, ValueError) as exc:
+            self.failed.emit(self.doc_id, trf("Crossref ({0}) : {1}", self.doi, exc))
+            return
+        names = []
+        for a in msg.get("author", []):
+            given = a.get("given", "")
+            initials = " ".join(f"{g[0]}." for g in re.split(r"[\s-]+", given) if g)
+            names.append(f"{a.get('family', '')}, {initials}".strip(", "))
+        parts = (msg.get("issued", {}).get("date-parts") or [[None]])[0]
+        fields = {"title": (msg.get("title") or [""])[0],
+                  "journal": (msg.get("container-title") or [""])[0],
+                  "year": str(parts[0]) if parts and parts[0] else "",
+                  "authors": "; ".join(n for n in names if n)}
+        if fields["title"] or fields["authors"]:
+            self.found.emit(self.doc_id, fields)
+        else:
+            self.failed.emit(self.doc_id, trf("Crossref ({0}) : aucune métadonnée.", self.doi))
