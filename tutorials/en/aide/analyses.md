@@ -267,7 +267,7 @@ Studying the effect of **one or more factors** (factorial ANOVA, e.g. programme 
 ### Assumptions
 - Normality of residuals and homogeneity of variances (**Levene**).
 - ANCOVA: linear relationship between the covariate and the dependent variable, and **homogeneous slopes** (the factor × covariate interaction must not be significant; the table is provided automatically).
-- Sums of squares are **Type III** (as in SPSS): each effect is tested controlling for all the others.
+- Sums of squares are **Type III**: each effect is tested controlling for all the others.
 
 ### Reading
 Start with the **interaction**: if it is significant, the effect of one factor depends on the other, and the profile plot shows how. With covariates, read the **estimated marginal means** (adjusted), not the raw means.

@@ -358,7 +358,7 @@ class OutputBrowser(QTextBrowser):
 
 # ====================================================================== boîte d'analyse générique
 class AnalysisDialog(QDialog):
-    """Sélection de variables (liste source → cases cibles) + options, à la manière des boîtes SPSS.
+    """Sélection de variables (liste source → cases cibles) + options.
 
     slots   : [{"key", "label", "multi": bool, "numeric": bool}]
     options : [("check", key, label, défaut) | ("checks", key, titre, [(k, label, défaut)]) |
@@ -630,7 +630,7 @@ class ComputeDialog(QDialog):
         right.addWidget(QLabel(tr("Expression numérique :")))
         self.expr = QPlainTextEdit()
         right.addWidget(self.expr, 1)
-        help_ = QLabel(qd.SPSS_FUNCS_HELP + tr("\nExemple : MEAN(item1, item2, item3)  ou  IF(age >= 18, 1, 0)"))
+        help_ = QLabel(qd.FUNCS_HELP + tr("\nExemple : MEAN(item1, item2, item3)  ou  IF(age >= 18, 1, 0)"))
         help_.setWordWrap(True)
         help_.setStyleSheet(f"color:{theme.color('muted')}")
         right.addWidget(help_)
@@ -1070,7 +1070,7 @@ class QuantWorkspace(QWidget):
             return
         expr, ok = QInputDialog.getMultiLineText(
             self, tr("Sélectionner des observations"),
-            tr("Condition (les observations qui ne la remplissent pas sont filtrées, pas supprimées).\nEx. : age >= 18 & sexe == 2\n") + qd.SPSS_FUNCS_HELP, self.memory.get("select_expr", ""))
+            tr("Condition (les observations qui ne la remplissent pas sont filtrées, pas supprimées).\nEx. : age >= 18 & sexe == 2\n") + qd.FUNCS_HELP, self.memory.get("select_expr", ""))
         if not ok or not expr.strip():
             return
         try:

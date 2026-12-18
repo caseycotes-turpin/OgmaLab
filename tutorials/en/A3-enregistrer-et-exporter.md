@@ -30,7 +30,7 @@ Your data management plan (DMP) often states where and for how long to keep the 
 |---|---|---|
 | Statistical results | Quantitative data › 📊 Results | Word (.docx), HTML |
 | Dataset | Data file › Export the dataset… | SPSS (.sav), Excel, CSV, text |
-| Bibliography | Bibliography tab | Word (.docx), APA 7th or IEEE |
+| Bibliography | 📚 Bibliography workspace | Word (.docx), APA 7th or IEEE |
 
 ## Step: Produce a result to export
 target: quant_menus
@@ -48,7 +48,7 @@ The tables arrive in Word as real tables, easy to format according to APA standa
 ## Step: Export the dataset
 target: quant_menus
 
-Menu **Data file › Export the dataset…** The **.sav** format keeps the variable labels, value labels and missing values: it is the best choice for exchanging with SPSS or JASP. **CSV** is the most durable format for archiving, but it loses the metadata.
+Menu **Data file › Export the dataset…** The **.sav** format keeps the variable labels, value labels and missing values: it is the best choice for exchanging with other statistics software. **CSV** is the most durable format for archiving, but it loses the metadata.
 
 No need to export now: just remember where the command is.
 
@@ -56,7 +56,7 @@ No need to export now: just remember where the command is.
 target: tab:Bibliography
 check: tab Bibliography
 
-Open the **📚 Bibliography** tab. The **“📄 Export to .docx”** button produces the reference list in the chosen style (APA 7th or IEEE).
+In the left bar, open the **📚 Bibliography** workspace. The **“📄 Export to .docx”** button produces the reference list in the chosen style (APA 7th or IEEE).
 
 ## Quiz
 

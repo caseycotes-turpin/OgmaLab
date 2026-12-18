@@ -1,0 +1,112 @@
+{
+ "extName": {
+  "message": "OgmaLab Connector"
+ },
+ "extDescription": {
+  "message": "Adds the article on the page to your OgmaLab project's bibliography (with its PDF). Everything stays on your computer."
+ },
+ "actionTitle": {
+  "message": "Add to OgmaLab"
+ },
+ "offline": {
+  "message": "OgmaLab is not responding. Open OgmaLab and your project, then try again."
+ },
+ "retry": {
+  "message": "Try again"
+ },
+ "pairIntro": {
+  "message": "First use: in OgmaLab, Bibliography tab, click “Connect the browser” and type the 6-digit code here."
+ },
+ "pairButton": {
+  "message": "Pair"
+ },
+ "codeSix": {
+  "message": "The code has 6 digits."
+ },
+ "badCode": {
+  "message": "Wrong code."
+ },
+ "noPairing": {
+  "message": "No active code: in OgmaLab, open Bibliography › Connect the browser."
+ },
+ "project": {
+  "message": "Project: $ARG$",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "notArticle": {
+  "message": "This page is not recognised as an article: check the fields before saving."
+ },
+ "fTitle": {
+  "message": "Title"
+ },
+ "fAuthors": {
+  "message": "Authors (one per line)"
+ },
+ "fYear": {
+  "message": "Year"
+ },
+ "fDoi": {
+  "message": "DOI"
+ },
+ "fJournal": {
+  "message": "Journal / source"
+ },
+ "fUrl": {
+  "message": "Address"
+ },
+ "pdfFound": {
+  "message": "Also import the PDF ($ARG$)",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "pdfNone": {
+  "message": "No PDF found on this page"
+ },
+ "save": {
+  "message": "Save to OgmaLab"
+ },
+ "sending": {
+  "message": "Sending to OgmaLab…"
+ },
+ "downloadingPdf": {
+  "message": "Downloading the PDF…"
+ },
+ "saved": {
+  "message": "✅ Added to the bibliography."
+ },
+ "pdfImported": {
+  "message": "PDF imported as a document."
+ },
+ "pdfFailed": {
+  "message": "PDF not imported ($ARG$).",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "duplicate": {
+  "message": "This reference is already in the project."
+ },
+ "addAnyway": {
+  "message": "Add it anyway"
+ },
+ "error": {
+  "message": "Error ($ARG$).",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "unpair": {
+  "message": "Disconnect this browser"
+ }
+}

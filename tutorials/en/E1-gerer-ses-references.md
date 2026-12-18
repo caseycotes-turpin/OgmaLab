@@ -32,7 +32,7 @@ OgmaLab also starts a small local server (`http://127.0.0.1:8000/api/bibliograph
 target: tab:Bibliography
 check: tab Bibliography
 
-Open the **📚 Bibliography** tab. The practice project contains four sets of reading notes with their reference. The preview below the table shows the formatted list.
+In the left bar, open the **📚 Bibliography** workspace. The practice project contains four sets of reading notes with their reference. The preview below the table shows the formatted list.
 
 ## Step: Complete a reference
 target: bibliographie
@@ -53,6 +53,22 @@ target: bibliographie
 
 The **“📄 Export to .docx”** button produces the reference list, ready to paste at the end of your text. Journal and book titles stay in italics.
 
+## Add an article from the browser
+
+The **OgmaLab connector** is an extension for Chrome and Edge. On an article's page (the journal's site, PubMed, arXiv…), one click on its icon reads the title, authors, journal, year and DOI, lets you correct them, then sends them to the open project. If your browser can access the **PDF** (open access or your institution's subscription), it is imported as a document, ready to code. OgmaLab then completes the reference with Crossref.
+
+1. In the **📚 Bibliography** workspace, click **“🌐 Connect the browser…”** and follow the installation steps (once).
+2. Click the OgmaLab icon in the browser and type the **6-digit code** shown by OgmaLab.
+3. Then, on each article: OgmaLab icon, check the fields, **Save to OgmaLab**.
+
+:::beginner
+OgmaLab must be open to receive articles. A reference that is already there (same DOI, same address or same title) is flagged before it is added a second time.
+:::
+
+:::advanced
+The extension only talks to OgmaLab's local server (`127.0.0.1:8000`); pairing with the code gives the extension a token, and without that token no website can write into your project. PDFs are stored in the `<project>_articles` folder, next to the `.qntq` file. Without a PDF, the article's abstract is kept in a memo.
+:::
+
 ## Quiz
 
 ### What is the DOI used for when an article is imported?
@@ -72,3 +88,9 @@ The **“📄 Export to .docx”** button produces the reference list, ready to 
 - [x] reread and corrected if necessary
 - [ ] deleted
 > Online metadata sometimes contain errors or omissions.
+
+### Why does the connector ask for a 6-digit code the first time?
+- [ ] To check your licence
+- [x] So that only your browser, once paired, can add references to the project
+- [ ] To send your references to the Internet
+> The code gives the extension a token; without it, a web page cannot write into OgmaLab.

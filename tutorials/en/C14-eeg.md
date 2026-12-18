@@ -24,7 +24,7 @@ Each step is recorded in a pipeline replayed from the original file, which is ne
 target: tab:EEG
 check: eeg_loaded
 
-Click the **🧠 EEG** tab, then choose **Visual oddball (practice, fictional)** in the “Recording” list. Untick **Preprocessed signal** to see the raw signal; scroll through time with the bar at the bottom and through channels with the mouse wheel.
+In the left bar, click **🧬 Biosignals**, then the **🧠 EEG** sub-tab, and choose **Visual oddball (practice, fictional)** in the “Recording” list. Untick **Preprocessed signal** to see the raw signal; scroll through time with the bar at the bottom and through channels with the mouse wheel.
 
 Spot the large peaks on **Fp1**, **Fp2** and **EOG**: these are blinks.
 

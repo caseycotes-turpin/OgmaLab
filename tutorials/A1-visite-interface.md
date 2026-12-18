@@ -28,21 +28,30 @@ Le fichier `.qntq` est une base SQLite autonome : il se copie, s'archive et se p
 ## Étape : L'Explorateur de projet
 cible: arbre
 
-À gauche, l'**Explorateur de projet** liste vos **documents** et les **thèmes** (codes) que vous créez.
+À gauche, juste à côté de la barre des espaces de travail, l'**Explorateur de projet** liste vos **documents** et les **thèmes** (codes) que vous créez.
 
 - Un **double-clic** sur un document l'ouvre.
 - Les thèmes s'organisent en hiérarchie (ex. `Stratégies/Sport`) : on peut les déplacer par glisser-déposer.
 
-## Étape : Les onglets de travail
+## Étape : Les espaces de travail
 cible: onglets
 
-En haut, les **onglets** correspondent aux grandes tâches :
+Tout à gauche, la **barre des espaces de travail** regroupe les grandes tâches. Chaque espace a, en haut, sa propre rangée de **sous-onglets** :
 
-- **Texte** : lire et coder les documents ;
-- **Multimédia** : visionner, annoter et dessiner sur des vidéos ;
-- **Requêtes** et **Visualisations** : interroger et croiser vos codes ;
-- **Bibliographie** : gérer vos références (APA, IEEE) ;
-- **Données quantitatives** : saisir, importer et analyser des données chiffrées.
+- **🗂 Qualitatif** : *Texte* (lire et coder les documents), *Multimédia* (visionner, annoter et dessiner sur des vidéos), *Requêtes* et *Visualisations* (interroger et croiser vos codes) ;
+- **📈 Quantitatif** : saisir, importer et analyser des données chiffrées ;
+- **🧬 Biosignaux** : EEG, oculométrie, signaux physiologiques et une vue synchronisée qui les fait défiler ensemble avec une vidéo ;
+- **🎲 Essais** : préparer et conduire la randomisation d'un essai clinique ;
+- **📚 Bibliographie** : gérer vos références (APA, IEEE).
+
+Vous n'utilisez pas tout ? **Affichage › Espaces de travail du projet** masque ceux dont ce projet n'a pas besoin (rien n'est effacé, et vous pouvez les réafficher à tout moment).
+
+## Étape : Chercher un outil
+cible: recherche
+
+Le bouton **🔍 Chercher**, en haut de la barre (ou **Ctrl+P**), trouve n'importe quelle commande, page ou leçon : tapez « ICA », « khi-carré » ou « importer », puis **Entrée**. OgmaLab ouvre le bon espace et lance la commande.
+
+Tous les raccourcis clavier (coder avec **Ctrl+1 … 9**, lecture avec **Espace**, changer d'espace avec **Ctrl+Maj+1 … 5**…) sont réunis dans **Aide › ⌨️ Raccourcis clavier** (**Ctrl+/**).
 
 ## Étape : Le journal de bord
 cible: memos
@@ -53,7 +62,7 @@ cible: memos
 cible: onglet:quantitatives
 vérifier: onglet quantitatives
 
-Cliquez sur l'onglet **📈 Données quantitatives**. Vous y trouverez, comme dans SPSS, l'**affichage des données**, l'**affichage des variables**, les **résultats**, et les menus **Analyse** et **Graphiques**.
+Dans la barre de gauche, cliquez sur **📈 Quantitatif**. Vous y trouverez l'**affichage des données**, l'**affichage des variables**, les **résultats**, et les menus **Analyse** et **Graphiques**.
 
 ## Étape : Le Centre d'apprentissage et le tuteur
 cible: tuteur

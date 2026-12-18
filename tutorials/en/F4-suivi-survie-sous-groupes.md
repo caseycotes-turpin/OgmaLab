@@ -26,7 +26,7 @@ The Cox **hazard ratio** (HR) assumes proportional hazards: check that the curve
 target: quant_menus
 check: result "Clinical trials – Longitudinal follow-up (arm × time)" isi_wk6
 
-Keep the **SLEEP trial** dataset. Menu **Analysis › Clinical trials › Longitudinal follow-up (arm × time)…**
+Keep the **SLEEP trial** dataset. Menu **Analyze › Clinical trials › Longitudinal follow-up (arm × time)…**
 
 - Repeated measures: **isi_baseline**, **isi_wk6**, **isi_wk12** (in that order); arm: **arm**
 - Time point names: `Baseline;6 wk;12 wk`; **OK**.
@@ -37,7 +37,7 @@ When does the gap between the arms appear?
 target: quant_menus
 check: result "Clinical trials – Survival analysis" relapse
 
-Menu **Analysis › Clinical trials › Survival analysis (Kaplan-Meier, Cox)…**
+Menu **Analyze › Clinical trials › Survival analysis (Kaplan-Meier, Cox)…**
 
 - Follow-up time: **weeks_followup**; event: **relapse**; arm: **arm**; event value: **1**; **OK**.
 
@@ -47,7 +47,7 @@ Read the curves, the median times, the log-rank test and the **HR**.
 target: quant_menus
 check: help_opened
 
-Open **Analysis › Clinical trials › Subgroup analysis…** and click **“❓ When should I use this test?”**. Read the “Watch out for” part.
+Open **Analyze › Clinical trials › Subgroup analysis…** and click **“❓ When should I use this test?”**. Read the “Watch out for” part.
 
 ## Step: The subgroup analysis
 target: quant_menus

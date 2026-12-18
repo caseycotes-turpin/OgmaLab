@@ -24,7 +24,7 @@ Distinguez l'**allocation dissimulée** (impossible de prévoir le prochain bras
 cible: rando_randomiser
 vérifier: rando_participants 4
 
-Dans l'onglet **🎲 Randomisation**, choisissez l'**Essai SOMMEIL** puis cliquez sur **🎲 Randomiser un participant…**
+Dans l'espace **🎲 Essais** (page Randomisation), choisissez l'**Essai SOMMEIL** puis cliquez sur **🎲 Randomiser un participant…**
 
 - Gardez l'identifiant proposé (P001), choisissez un **Site** ;
 - cochez **J'ai vérifié l'éligibilité et le consentement**, puis **🎲 Randomiser**.
@@ -35,13 +35,13 @@ Recommencez jusqu'à **quatre participants**, en variant les sites. Le bras attr
 cible: rando_menus
 vérifier: resultat "Randomisation – Rapport d'équilibre"
 
-Menu **Rapports › Rapport d'équilibre des bras**. Le rapport s'ouvre dans les résultats de l'onglet **📈 Données quantitatives** : il compte les participants par strate et par bras.
+Menu **Rapports › Rapport d'équilibre des bras**. Le rapport s'ouvre dans les résultats de l'espace **📈 Quantitatif** : il compte les participants par strate et par bras.
 
 ## Étape : Lever l'aveugle d'un participant
 cible: rando_levee
 vérifier: rando_levee
 
-Revenez à l'onglet **🎲 Randomisation** et cliquez sur **🔓 Levée d'aveugle…**
+Revenez à l'espace **🎲 Essais** et cliquez sur **🔓 Levée d'aveugle…**
 
 - Choisissez **P002** ;
 - motif : « Événement indésirable grave : le médecin doit connaître le traitement » ;

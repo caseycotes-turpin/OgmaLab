@@ -24,7 +24,7 @@ Distinguish **allocation concealment** (the next arm cannot be predicted before 
 target: rando_randomiser
 check: rct_participants 4
 
-In the **🎲 Randomization** tab, choose the **SLEEP trial**, then click **🎲 Randomize a participant…**
+In the **🎲 Trials** workspace (Randomization page), choose the **SLEEP trial**, then click **🎲 Randomize a participant…**
 
 - Keep the proposed ID (P001) and choose a **Site**;
 - tick **I have checked this participant's eligibility and consent**, then **🎲 Randomize**.
@@ -35,13 +35,13 @@ Repeat until you have **four participants**, varying the sites. The allocated ar
 target: rando_menus
 check: result "Randomization – Balance report"
 
-Menu **Reports › Arm balance report**. The report opens in the results of the **📈 Quantitative data** tab: it counts participants by stratum and arm.
+Menu **Reports › Arm balance report**. The report opens in the results of the **📈 Quantitative** workspace: it counts participants by stratum and arm.
 
 ## Step: Unblind a participant
 target: rando_levee
 check: rct_unblinded
 
-Go back to the **🎲 Randomization** tab and click **🔓 Unblinding…**
+Go back to the **🎲 Trials** workspace and click **🔓 Unblinding…**
 
 - Choose **P002**;
 - reason: “Serious adverse event: the doctor needs to know the treatment”;

@@ -30,7 +30,7 @@ Votre plan de gestion des données (PGD) précise souvent où et combien de temp
 |---|---|---|
 | Résultats statistiques | Données quantitatives › 📊 Résultats | Word (.docx), HTML |
 | Jeu de données | Fichier de données › Exporter le jeu de données… | SPSS (.sav), Excel, CSV, texte |
-| Bibliographie | onglet Bibliographie | Word (.docx), APA 7e ou IEEE |
+| Bibliographie | espace 📚 Bibliographie | Word (.docx), APA 7e ou IEEE |
 
 ## Étape : Produire un résultat à exporter
 cible: quant_menus
@@ -48,7 +48,7 @@ Les tableaux arrivent dans Word sous forme de vrais tableaux, faciles à mettre 
 ## Étape : Exporter le jeu de données
 cible: quant_menus
 
-Menu **Fichier de données › Exporter le jeu de données…** Le format **.sav** conserve les libellés, les étiquettes de valeurs et les valeurs manquantes : c'est le meilleur choix pour échanger avec SPSS ou JASP. Le **CSV** est le format le plus durable pour l'archivage, mais il perd les métadonnées.
+Menu **Fichier de données › Exporter le jeu de données…** Le format **.sav** conserve les libellés, les étiquettes de valeurs et les valeurs manquantes : c'est le meilleur choix pour échanger avec d'autres logiciels de statistiques. Le **CSV** est le format le plus durable pour l'archivage, mais il perd les métadonnées.
 
 Inutile d'exporter maintenant : retenez simplement où se trouve la commande.
 
@@ -56,7 +56,7 @@ Inutile d'exporter maintenant : retenez simplement où se trouve la commande.
 cible: onglet:Bibliographie
 vérifier: onglet Bibliographie
 
-Ouvrez l'onglet **📚 Bibliographie**. Le bouton **« 📄 Exporter en .docx »** produit la liste des références dans le style choisi (APA 7e ou IEEE).
+Dans la barre de gauche, ouvrez l'espace **📚 Bibliographie**. Le bouton **« 📄 Exporter en .docx »** produit la liste des références dans le style choisi (APA 7e ou IEEE).
 
 ## Quiz
 

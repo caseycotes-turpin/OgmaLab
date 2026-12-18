@@ -24,7 +24,7 @@ Le fichier est au format CSV générique (`time`, `x`, `y`, `pupil`, `trial`, `c
 cible: onglet:Oculométrie
 vérifier: oculo_charge
 
-Cliquez sur l'onglet **👁 Oculométrie** et choisissez **Publicités (entraînement, fictif)** dans la liste « Enregistrement ». Parcourez les essais avec la liste « Essai » : les fixations s'affichent sur la publicité, numérotées dans l'ordre.
+Dans la barre de gauche, cliquez sur **🧬 Biosignaux**, puis sur le sous-onglet **👁 Oculométrie**, et choisissez **Publicités (entraînement, fictif)** dans la liste « Enregistrement ». Parcourez les essais avec la liste « Essai » : les fixations s'affichent sur la publicité, numérotées dans l'ordre.
 
 ## Étape : Contrôler la qualité
 cible: oculo_menus

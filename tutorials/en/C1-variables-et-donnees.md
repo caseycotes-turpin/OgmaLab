@@ -28,7 +28,7 @@ Likert scales are ordinal item by item; a composite score (the sum of several it
 target: quant_tab:variable
 check: quant_tab variable
 
-In **Quantitative data**, open the **🧾 Variable View** sub-tab. Each row describes a variable: name, type, label, **values** (labels), **missing** and **measure**.
+In the **📈 Quantitative** workspace, open the **🧾 Variable View** sub-tab. Each row describes a variable: name, type, label, **values** (labels), **missing** and **measure**.
 
 ## Step: Add a value label
 target: quant_variables
@@ -73,7 +73,7 @@ Preparing the data is often the biggest part of the work: checking outliers, dec
 ### Why declare 999 as a missing value?
 - [ ] To show it in bold
 - [x] So that it is not included in calculations (e.g. the mean age)
-- [ ] Because SPSS forbids it
+- [ ] Because the software forbids it
 > An undeclared missing value distorts every statistic.
 
 ### What does a negative value of diff_stress mean?

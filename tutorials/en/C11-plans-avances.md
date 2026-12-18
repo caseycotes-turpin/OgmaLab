@@ -19,7 +19,7 @@ An **interaction** means that the effect of one variable depends on another: her
 :::
 
 :::advanced
-Without randomisation, ANCOVA adjusts for initial differences but does not make the groups comparable on other unmeasured variables. Sums of squares are Type III, as in SPSS. In repeated measures, sphericity (Mauchly) determines how the univariate tests are read: with a Greenhouse-Geisser ε < .75, use the correction or the multivariate tests.
+Without randomisation, ANCOVA adjusts for initial differences but does not make the groups comparable on other unmeasured variables. Sums of squares are Type III. In repeated measures, sphericity (Mauchly) determines how the univariate tests are read: with a Greenhouse-Geisser ε < .75, use the correction or the multivariate tests.
 :::
 
 ## Step: An ANCOVA

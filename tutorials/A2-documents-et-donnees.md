@@ -12,7 +12,7 @@ durée: 7 min
 |---|---|---|
 | Textes | .docx, .pdf, .txt | Fichier › Importer des documents (Ctrl+I) |
 | Médias | .mp4, .avi, .mov, .mp3, .wav, .m4a, .aac | idem |
-| Données chiffrées | .csv, .xlsx, .sav (SPSS) | onglet Données quantitatives › Importer |
+| Données chiffrées | .csv, .xlsx, .sav (SPSS) | espace 📈 Quantitatif › Importer |
 
 :::débutant
 Un **document** est un texte que vous lirez et coderez (par exemple la transcription d'un entretien). Un **jeu de données** est un tableau : une ligne par participant·e, une colonne par variable (âge, score…).
@@ -34,7 +34,7 @@ Le traitement par l'IA (Ollama) se fait **localement** : aucune donnée ne quitt
 cible: arbre
 vérifier: document_ouvert
 
-Dans l'**Explorateur de projet**, double-cliquez sur **« Entretien 01 – Camille »**. Le texte s'affiche dans l'onglet **Texte**.
+Dans l'**Explorateur de projet**, double-cliquez sur **« Entretien 01 – Camille »**. Le texte s'affiche dans le sous-onglet **Texte** de l'espace **🗂 Qualitatif**.
 
 ## Étape : Importer vos propres documents
 cible: bouton_importer
@@ -47,7 +47,7 @@ Inutile de le faire maintenant : les documents d'entraînement sont déjà là.
 cible: onglet:quantitatives
 vérifier: jeu_charge
 
-Ouvrez l'onglet **📈 Données quantitatives**. Le jeu « Enquête stress étudiant » contient 150 participant·es : programme suivi (contrôle, méditation, sport), stress avant et après, sommeil, soutien social, satisfaction.
+Dans la barre de gauche, ouvrez l'espace **📈 Quantitatif**. Le jeu « Enquête stress étudiant » contient 150 participant·es : programme suivi (contrôle, méditation, sport), stress avant et après, sommeil, soutien social, satisfaction.
 
 ## Étape : Importer un fichier de données
 cible: quant_jeu

@@ -31,7 +31,9 @@ Voice and face are **identifying** data. Check that consent covers the recording
 target: arbre
 check: media_open
 
-In the Explorer, double-click **“Audio testimony – Léa (fictional).wav”**. The **🎬 Multimedia** tab opens. Click **▶️** to listen (about one minute; the testimony is fictional and read by a synthetic voice).
+In the Explorer, double-click **“Audio testimony – Léa (fictional).wav”**. The **🎬 Multimedia** sub-tab (🗂 Qualitative workspace) opens. Click **▶️** to listen (about one minute; the testimony is fictional and read by a synthetic voice).
+
+With the keyboard: **Space** plays or pauses, **← / →** goes back or forward 5 s (**Shift**: 1 s), **comma / period** steps one frame, **M** annotates the moment, and **I** then **O** mark the start and end of an interval to annotate. The full list: **Help › ⌨️ Keyboard shortcuts**.
 
 ## Step: Annotate a moment
 target: media
@@ -39,7 +41,19 @@ check: new_codes 1
 
 When Léa talks about running, pause and click **“🔖 Annotate this moment”**. Choose or type the theme `Coping strategies/Sport`, add a short note (“runs along the canal, clearer head”) and confirm.
 
-The annotation is timestamped and attached to the theme, like a coded passage of text.
+The annotation is timestamped and attached to the theme, like a coded passage of text. It also appears on the **coding timeline** below the player, in its theme's row.
+
+## Step: Code a passage on the timeline
+target: ligne_temps
+check: media_interval 1
+
+A single moment is not always enough: to code **the whole length** of a passage, **drag** across the timeline from the start to the end of the passage where Léa talks about her flatmates. The selected area is shaded and the button becomes **“🔖 Annotate 00:… – 00:…”**: click it, then choose the theme `Social support/Peers`.
+
+On the timeline, each theme has its own row: a **diamond** marks a moment, a **bar** an interval. Click a marker to jump there, drag it to move it, pull the edge of a bar to adjust it; right-click to edit or delete. **Ctrl + wheel** zooms.
+
+:::advanced
+“📤 Export (CSV)” produces one row per annotation (theme, start, end, duration, note): enough to compute the total duration or frequency of each code, or to import the sequence into the “📈 Quantitative” workspace.
+:::
 
 ## Step: Find an annotation again
 target: notes_media
@@ -58,10 +72,17 @@ In the Explorer, **right-click** the audio testimony and then **“📝 Generate
 
 If Ollama is running, it adds the speakers' names. If transcription does not start on your computer, click **Skip**.
 
-## Step: Reread and code the transcript
-target: editeur
+## Step: Follow the verbatim while listening
+target: verbatim_media
 
-Open the verbatim and compare it with the audio: spot any errors. Then code a passage, for example the flatmates: `Social support/Peers`.
+Reopen the audio testimony: the verbatim is shown **next to the player**. Start playback: the line being spoken is highlighted and the text scrolls by itself. **Click a line** to move playback there; untick “Follow playback” to reread at your own pace.
+
+## Step: Reread and code the transcript
+target: verbatim_media
+
+Compare the verbatim with the audio: spot any errors. Then select the passage about the flatmates in the verbatim and click **“🏷️ Code selection”** (theme `Social support/Peers`). The excerpt is coded in the verbatim **and** appears as a dashed mark on the timeline, at the moment it is spoken.
+
+In the **Text** sub-tab, a verbatim also offers **“▶️ Listen to this passage”**: playback starts at the line where the cursor is.
 
 ## Quiz
 

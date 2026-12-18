@@ -26,7 +26,7 @@ Les données manquantes ne sont pas anodines : l'analyse en cas complets n'est s
 cible: quant_jeu
 vérifier: jeu_actif SOMMEIL
 
-Dans l'onglet **📈 Données quantitatives**, choisissez le jeu **Essai SOMMEIL – application TCC-I (entraînement, fictif)** dans la liste « Jeu de données ». Parcourez les variables : **bras**, **isi_initial**, **isi_12sem**, **remission**, **adhesion**.
+Dans l'espace **📈 Quantitatif**, choisissez le jeu **Essai SOMMEIL – application TCC-I (entraînement, fictif)** dans la liste « Jeu de données ». Parcourez les variables : **bras**, **isi_initial**, **isi_12sem**, **remission**, **adhesion**.
 
 ## Étape : Le diagramme CONSORT
 cible: quant_menus

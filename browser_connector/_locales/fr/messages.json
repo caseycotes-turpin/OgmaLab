@@ -1,0 +1,112 @@
+{
+ "extName": {
+  "message": "Connecteur OgmaLab"
+ },
+ "extDescription": {
+  "message": "Ajoute l'article de la page à la bibliographie de votre projet OgmaLab (avec son PDF). Tout reste sur votre ordinateur."
+ },
+ "actionTitle": {
+  "message": "Ajouter à OgmaLab"
+ },
+ "offline": {
+  "message": "OgmaLab ne répond pas. Ouvrez OgmaLab et votre projet, puis réessayez."
+ },
+ "retry": {
+  "message": "Réessayer"
+ },
+ "pairIntro": {
+  "message": "Première utilisation : dans OgmaLab, onglet Bibliographie, cliquez sur « Connecter le navigateur » et saisissez ici le code à 6 chiffres."
+ },
+ "pairButton": {
+  "message": "Appairer"
+ },
+ "codeSix": {
+  "message": "Le code compte 6 chiffres."
+ },
+ "badCode": {
+  "message": "Code incorrect."
+ },
+ "noPairing": {
+  "message": "Aucun code actif : dans OgmaLab, ouvrez Bibliographie › Connecter le navigateur."
+ },
+ "project": {
+  "message": "Projet : $ARG$",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "notArticle": {
+  "message": "Cette page n'est pas reconnue comme un article : vérifiez les champs avant d'enregistrer."
+ },
+ "fTitle": {
+  "message": "Titre"
+ },
+ "fAuthors": {
+  "message": "Auteurs (un par ligne)"
+ },
+ "fYear": {
+  "message": "Année"
+ },
+ "fDoi": {
+  "message": "DOI"
+ },
+ "fJournal": {
+  "message": "Revue / source"
+ },
+ "fUrl": {
+  "message": "Adresse"
+ },
+ "pdfFound": {
+  "message": "Importer aussi le PDF ($ARG$)",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "pdfNone": {
+  "message": "Aucun PDF trouvé sur cette page"
+ },
+ "save": {
+  "message": "Enregistrer dans OgmaLab"
+ },
+ "sending": {
+  "message": "Envoi à OgmaLab…"
+ },
+ "downloadingPdf": {
+  "message": "Téléchargement du PDF…"
+ },
+ "saved": {
+  "message": "✅ Ajouté à la bibliographie."
+ },
+ "pdfImported": {
+  "message": "PDF importé comme document."
+ },
+ "pdfFailed": {
+  "message": "PDF non importé ($ARG$).",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "duplicate": {
+  "message": "Cette référence est déjà dans le projet."
+ },
+ "addAnyway": {
+  "message": "L'ajouter quand même"
+ },
+ "error": {
+  "message": "Erreur ($ARG$).",
+  "placeholders": {
+   "arg": {
+    "content": "$1"
+   }
+  }
+ },
+ "unpair": {
+  "message": "Déconnecter ce navigateur"
+ }
+}

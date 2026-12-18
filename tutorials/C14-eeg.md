@@ -24,7 +24,7 @@ Chaque étape est enregistrée dans une chaîne rejouée à partir du fichier d'
 cible: onglet:EEG
 vérifier: eeg_charge
 
-Cliquez sur l'onglet **🧠 EEG**, puis choisissez **Oddball visuel (entraînement, fictif)** dans la liste « Enregistrement ». Décochez **Signal prétraité** pour voir le signal brut, faites défiler le temps avec la barre du bas et les canaux avec la molette.
+Dans la barre de gauche, cliquez sur **🧬 Biosignaux**, puis sur le sous-onglet **🧠 EEG**, et choisissez **Oddball visuel (entraînement, fictif)** dans la liste « Enregistrement ». Décochez **Signal prétraité** pour voir le signal brut, faites défiler le temps avec la barre du bas et les canaux avec la molette.
 
 Repérez les grands pics sur **Fp1**, **Fp2** et **EOG** : ce sont des clignements.
 

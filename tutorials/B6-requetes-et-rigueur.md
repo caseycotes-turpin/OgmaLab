@@ -31,7 +31,7 @@ Ces critères sont discutés : en analyse thématique réflexive, Braun et Clark
 cible: autocodage
 vérifier: codes_nouveaux 1
 
-Ouvrez l'onglet **Requêtes**. Saisissez le mot `soutien` et le thème `Soutien social/Mentions explicites`, puis cliquez sur **« Lancer l'auto-codage »**. Chaque paragraphe contenant le mot est codé.
+Dans l'espace **🗂 Qualitatif**, ouvrez le sous-onglet **Requêtes**. Saisissez le mot `soutien` et le thème `Soutien social/Mentions explicites`, puis cliquez sur **« Lancer l'auto-codage »**. Chaque paragraphe contenant le mot est codé.
 
 :::avancé
 L'auto-codage lexical est rapide mais aveugle au sens (négations, ironie, synonymes) : relisez toujours les passages codés automatiquement.
@@ -47,7 +47,7 @@ Choisissez deux thèmes (A et B) et cliquez sur **« Chercher »** : la liste mo
 cible: onglet:Visualisations
 vérifier: onglet Visualisations
 
-Ouvrez l'onglet **Visualisations** : la matrice indique combien de documents partagent chaque paire de thèmes. Une case foncée signale une association fréquente, à **examiner** en relisant les extraits.
+Ouvrez le sous-onglet **Visualisations** (espace 🗂 Qualitatif) : la matrice indique combien de documents partagent chaque paire de thèmes. Une case foncée signale une association fréquente, à **examiner** en relisant les extraits.
 
 ## Étape : Tenir une piste d'audit
 cible: memos

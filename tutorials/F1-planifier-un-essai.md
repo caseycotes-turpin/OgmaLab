@@ -29,7 +29,7 @@ L'effet visé doit être le **plus petit effet cliniquement important** (pour l'
 cible: quant_menus
 vérifier: resultat "Essais cliniques – Taille d'échantillon"
 
-Ouvrez l'onglet **📈 Données quantitatives**, puis le menu **Analyse › Essais cliniques › Taille d'échantillon…**
+Dans la barre de gauche, ouvrez l'espace **📈 Quantitatif**, puis le menu **Analyse › Essais cliniques › Taille d'échantillon…**
 
 - Type de critère : **Moyenne (variable continue)** ; plan : **Supériorité (test bilatéral)**
 - Différence attendue entre les moyennes : **3** ; écart type du critère : **6**
@@ -38,11 +38,11 @@ Ouvrez l'onglet **📈 Données quantitatives**, puis le menu **Analyse › Essa
 
 Combien de participants faut-il **analyser** par bras ? Combien faut-il en **recruter** ?
 
-## Étape : Ouvrir l'onglet Randomisation
+## Étape : Ouvrir l'espace Essais
 cible: onglet:Randomisation
 vérifier: onglet Randomisation
 
-Cliquez sur l'onglet **🎲 Randomisation** en haut de la fenêtre. C'est ici que l'on prépare la liste d'allocation et que l'on randomise les participants, comme dans le module de randomisation de REDCap.
+Dans la barre de gauche, cliquez sur **🎲 Essais** : la page **🎲 Randomisation** s'ouvre. C'est ici que l'on prépare la liste d'allocation et que l'on randomise les participants, comme dans le module de randomisation de REDCap.
 
 ## Étape : Créer le plan de randomisation
 cible: rando_liste

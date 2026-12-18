@@ -1,6 +1,9 @@
 """OgmaLab – fenêtre principale : docks, onglets et logique métier."""
 from i18n import tr, trf  # noqa: E402,F401
+import csv
+import datetime
 import html
+import importlib.util
 import json
 import os
 import re
@@ -8,25 +11,36 @@ import sqlite3
 
 import fitz  # PyMuPDF
 from docx import Document as DocxDocument
-from PySide6.QtCore import QRegularExpression, Qt, QUrl
+from PySide6.QtCore import QEvent, QRegularExpression, Qt, QTimer, QUrl
 from PySide6.QtGui import (
     QActionGroup,
     QAction, QBrush, QColor, QIcon, QKeySequence, QPixmap, QShortcut, QTextCharFormat, QTextCursor,
 )
-from PySide6.QtMultimedia import QAudioOutput, QMediaPlayer
+from PySide6.QtMultimedia import QAudioOutput, QMediaMetaData, QMediaPlayer
 from PySide6.QtWidgets import (
     QApplication, QColorDialog, QComboBox, QDockWidget, QFileDialog, QHBoxLayout, QHeaderView, QInputDialog,
     QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow, QMessageBox, QProgressBar, QProgressDialog,
-    QDialog, QPushButton, QSlider, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QVBoxLayout,
-    QWidget,
+    QDialog, QPushButton, QSlider, QTableWidget, QTableWidgetItem, QTextBrowser, QTextEdit, QToolBar, QVBoxLayout,
+    QCheckBox, QDialogButtonBox, QDoubleSpinBox, QFormLayout, QMenu, QScrollArea, QSplitter, QWidget,
+    QAbstractItemView, QAbstractSpinBox, QPlainTextEdit,
 )
 
-from db_manager import DatabaseManager, format_citation
-from ui_components import AnnotationDialog, ProjectTreeWidget, ThemeSummaryDialog, VideoDrawView, mmss
-from workers import APIServerWorker, AIWorker, CrossrefWorker, TranscribeWorker, UpdateCheckerWorker
+from db_manager import DatabaseManager, format_citation, utf16_len, utf16_span
+from ui_components import (THEME_PALETTE, AnnotationDialog, CodingTimeline, CommandPalette, ModulesDialog,
+                           ProjectTreeWidget, SignalStrip, ThemeSummaryDialog, TranscriptView, WorkspaceTabs,
+                           ShortcutsDialog, color_swatch, highlight_color, theme_color_of,
+                           VideoDrawView, mmss, time_span)
+from transcript import TranscriptIndex, line_timings
+from workers import APIServerWorker, AIWorker, CrossrefWorker, TrackWorker, TranscribeWorker, UpdateCheckerWorker
+import quant_data as qd
+import video_track
+import connector_window
+import mcp_window
 from quant_window import QuantWorkspace
 from eeg_window import EEGWorkspace
 from eye_window import EyeWorkspace
+from physio_window import PhysioWorkspace, trace_series
+from multimodal_window import MultimodalWorkspace
 from rct_window import RandomizationWorkspace
 from tutorial import TRACKS, TutorialSettings
 from tutorial import create_practice_project as make_practice_project
@@ -41,6 +55,20 @@ IMPORT_FILTER = (tr("Documents et médias (*.docx *.pdf *.txt *.mp4 *.avi *.mov 
 VIDEO_EXT = {".mp4", ".avi", ".mov"}
 AUDIO_EXT = {".mp3", ".wav", ".m4a", ".aac"}
 TAB_TEXT, TAB_MEDIA, TAB_QUERY, TAB_VIZ, TAB_BIB = range(5)
+
+
+def modules():
+    """Espaces de travail de la barre de gauche : (clé, icône, nom, info-bulle), traduits à l'appel."""
+    return [
+    ("qual", "🗂", tr("Qualitatif"), tr("Documents, médias, requêtes et visualisations : coder et analyser des données qualitatives.")),
+    ("quant", "📈", tr("Quantitatif"), tr("Données chiffrées : saisie, import, statistiques et résultats.")),
+    ("bio", "🧬", tr("Biosignaux"), tr("EEG, oculométrie, signaux physiologiques et vue synchronisée avec une vidéo.")),
+    ("trial", "🎲", tr("Essais"), tr("Randomisation d'un essai clinique.")),
+    ("bib", "📚", tr("Bibliographie"), tr("Références bibliographiques (APA, IEEE).")),
+    ]
+
+
+MODULES_KEY = "modules"
 
 
 def clean_format() -> QTextCharFormat:
@@ -64,45 +92,96 @@ class MainWindow(QMainWindow):
         self._notes_cache = []
         self._shown_note_id = None
         self._pending_seek = None
+        self._play_after_seek = False
+        self._tr_doc_id = None             # verbatim synchronisé avec le média ouvert
+        self._tr_index = TranscriptIndex([])
+        self._derived_cache = []           # extraits du verbatim placés sur la ligne de temps
+        self._text_media_id = None         # média du verbatim ouvert dans l'onglet Texte
+        self._tracks = []                  # pistes de suivi automatique du média ouvert
+        self._hidden_tracks = set()
+        self._track_worker = None
+        self.multicam = None
+        self.mcp_suggestions = []          # suggestions de codage de l'assistant externe, en attente
+        self.mcp_button = None
+        self._undo_stack = []              # codages et annotations créés pendant la séance (Ctrl+Z)
+        self._mark_in = None               # début d'intervalle posé avec la touche I
 
         self.setWindowTitle(trf("OgmaLab – {0}", os.path.basename(db_path)))
         self.resize(1450, 880)
 
         self._build_central()
         self.quant_workspace = QuantWorkspace(self.db, self)
-        self.tabs.addTab(self.quant_workspace, tr("📈 Données quantitatives"))
+        self.tabs.addTab(self.quant_workspace, tr("📈 Données quantitatives"), "quant")
+        # Biosignaux : EEG, oculométrie, signaux physiologiques et vue synchronisée
         self.eeg_workspace = EEGWorkspace(self.db, self.quant_workspace, self)
-        self.eeg_workspace.show_tab = self.tabs.setCurrentWidget
-        self.tabs.addTab(self.eeg_workspace, tr("🧠 EEG"))
+        self.eeg_workspace.show_tab = self.show_widget
+        self.tabs.addTab(self.eeg_workspace, tr("🧠 EEG"), "bio")
         self.eye_workspace = EyeWorkspace(self.db, self.quant_workspace, self)
-        self.eye_workspace.show_tab = self.tabs.setCurrentWidget
-        self.tabs.addTab(self.eye_workspace, tr("👁 Oculométrie"))
+        self.eye_workspace.show_tab = self.show_widget
+        self.tabs.addTab(self.eye_workspace, tr("👁 Oculométrie"), "bio")
+        self.physio_workspace = PhysioWorkspace(self.db, self.quant_workspace, self)
+        self.physio_workspace.show_tab = self.show_widget
+        self.physio_workspace.open_media = self.open_media_time
+        self.tabs.addTab(self.physio_workspace, tr("💓 Signaux physiologiques"), "bio")
+        self.multimodal_workspace = MultimodalWorkspace(self.db, self)
+        self.multimodal_workspace.show_tab = self.show_widget
+        self.tabs.addTab(self.multimodal_workspace, tr("🎛 Vue synchronisée"), "bio")
         self.rct_workspace = RandomizationWorkspace(self.db, self.quant_workspace, self)
-        self.rct_workspace.show_tab = self.tabs.setCurrentWidget
-        self.tabs.addTab(self.rct_workspace, tr("🎲 Randomisation"))
+        self.rct_workspace.show_tab = self.show_widget
+        self.tabs.addTab(self.rct_workspace, tr("🎲 Randomisation"), "trial")
+        self.tabs.setCurrentIndex(TAB_TEXT)
         self._build_docks()
         self._build_menu()
         self._build_tutorial()
         QShortcut(QKeySequence("Ctrl+K"), self, activated=self.code_selection)
         QShortcut(QKeySequence("F1"), self, activated=self.toggle_learning)
+        QShortcut(QKeySequence("Ctrl+P"), self, activated=self.open_command_palette)
+        self.tabs.searchRequested.connect(self.open_command_palette)
+        self._install_shortcuts()
+        self._apply_modules()
+        self.resizeDocks([self.dock_tree, self.dock_memo], [220, 300], Qt.Orientation.Horizontal)
 
         self.refresh_all()
         self._start_api_server()
         self._start_update_check()
+        self._report_migration()
         if start_tutorial:
             self.show_learning()
             if self.learning.lessons:
                 self.learning.open_lesson(self.learning.lessons[0].id)
 
+    def _report_migration(self):
+        """Signale la conversion d'un ancien projet au schéma v1 (sauvegarde et extraits non retrouvés)."""
+        rep = self.db.migration_report
+        if not rep:
+            return
+        msg = trf("Projet converti au nouveau format. Sauvegarde de l'ancienne version : {0}", rep["backup"])
+        if rep["codes_orphaned"]:
+            msg += "\n\n" + trf("{0} extrait(s) codé(s) n'ont pas été retrouvés dans leur document : ils restent dans "
+                                 "les résumés de thèmes, sans surlignage.", rep["codes_orphaned"])
+        self.statusBar().showMessage(msg.split("\n")[0], 15000)
+        if rep["codes_orphaned"]:
+            QMessageBox.information(self, tr("Conversion du projet"), msg)
+
     # ================================================================== construction UI
     def _build_central(self):
-        self.tabs = QTabWidget()
+        # Espaces de travail (barre de gauche) ; chaque espace a sa rangée de sous-onglets
+        self.tabs = WorkspaceTabs(external_sidebar=True)
         self.setCentralWidget(self.tabs)
-        self.tabs.addTab(self._build_text_tab(), tr("📝 Texte"))
-        self.tabs.addTab(self._build_media_tab(), tr("🎬 Multimédia"))
-        self.tabs.addTab(self._build_query_tab(), tr("🔎 Requêtes"))
-        self.tabs.addTab(self._build_viz_tab(), tr("📊 Visualisations"))
-        self.tabs.addTab(self._build_bib_tab(), tr("📚 Bibliographie"))
+        bar = QToolBar(tr("Espaces de travail"))
+        bar.setObjectName("workspace_bar")
+        bar.setMovable(False)
+        bar.setFloatable(False)
+        bar.toggleViewAction().setVisible(False)
+        bar.addWidget(self.tabs.sidebar)
+        self.addToolBar(Qt.ToolBarArea.LeftToolBarArea, bar)
+        for key, icon, label, tip in modules():
+            self.tabs.add_group(key, icon, label, tip)
+        self.tabs.addTab(self._build_text_tab(), tr("📝 Texte"), "qual")
+        self.tabs.addTab(self._build_media_tab(), tr("🎬 Multimédia"), "qual")
+        self.tabs.addTab(self._build_query_tab(), tr("🔎 Requêtes"), "qual")
+        self.tabs.addTab(self._build_viz_tab(), tr("📊 Visualisations"), "qual")
+        self.tabs.addTab(self._build_bib_tab(), tr("📚 Bibliographie"), "bib")
         self.tabs.currentChanged.connect(self._on_tab_changed)
 
     # ---- Onglet 1 : texte
@@ -115,12 +194,19 @@ class MainWindow(QMainWindow):
         b_code = self.btn_code = QPushButton(tr("🏷️ Coder la sélection (Ctrl+K)"))
         b_code.clicked.connect(self.code_selection)
         self.doc_label = QLabel(tr("Aucun document ouvert"))
+        self.btn_listen = QPushButton(tr("▶️ Écouter ce passage"))
+        self.btn_listen.setToolTip(tr("Ouvre le média de ce verbatim au moment de la ligne où se trouve le curseur"))
+        self.btn_listen.clicked.connect(self.listen_at_cursor)
+        self.btn_listen.setVisible(False)
         bar.addWidget(b_import)
         bar.addWidget(b_code)
+        bar.addWidget(self.btn_listen)
         bar.addWidget(self.doc_label, 1)
         self.editor = QTextEdit()
         self.editor.setReadOnly(True)
         self.editor.setUndoRedoEnabled(False)
+        self.editor.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.editor.customContextMenuRequested.connect(lambda p: self.text_context_menu(self.editor, p))
         lay.addLayout(bar)
         lay.addWidget(self.editor)
         return w
@@ -131,20 +217,27 @@ class MainWindow(QMainWindow):
         lay = QVBoxLayout(w)
         self.video_view = VideoDrawView()
         self.video_view.drawingFinished.connect(self.on_drawing_finished)
-        lay.addWidget(self.video_view, 1)
+        self.video_view.boxSelected.connect(self._on_track_box)
+        self.media_split = QSplitter(Qt.Horizontal)
+        self.media_split.addWidget(self.video_view)
+        self.media_split.addWidget(self._build_transcript_panel())
+        self.media_split.setStretchFactor(0, 3)
+        self.media_split.setStretchFactor(1, 2)
+        lay.addWidget(self.media_split, 1)
 
         self.player = QMediaPlayer(self)
         self.audio_out = QAudioOutput(self)
         self.player.setAudioOutput(self.audio_out)
         self.player.setVideoOutput(self.video_view.video_item)
         self.player.positionChanged.connect(self.update_slider)
-        self.player.durationChanged.connect(lambda d: self.slider.setRange(0, d))
+        self.player.durationChanged.connect(self._on_duration)
         self.player.playbackStateChanged.connect(self._on_playback_state)
         self.player.mediaStatusChanged.connect(self._on_media_status)
 
         ctrl = QHBoxLayout()
         self.btn_play = QPushButton("▶️")
         self.btn_play.clicked.connect(self.toggle_play)
+        self.btn_play.setToolTip(tr("Lecture / pause (Espace). ← → : 5 s, Maj + ← → : 1 s, virgule / point : image par image."))
         self.slider = QSlider(Qt.Horizontal)
         self.slider.sliderMoved.connect(self.player.setPosition)
         self.time_label = QLabel("00:00")
@@ -153,17 +246,162 @@ class MainWindow(QMainWindow):
         self.btn_draw.toggled.connect(self.toggle_drawing)
         btn_color = QPushButton(tr("🎨 Couleur"))
         btn_color.clicked.connect(self.pick_color)
-        btn_note = QPushButton(tr("🔖 Annoter ce moment"))
-        btn_note.clicked.connect(self.add_media_note)
-        for x in (self.btn_play, self.slider, self.time_label, self.btn_draw, btn_color, btn_note):
+        self.btn_note = QPushButton(tr("🔖 Annoter ce moment"))
+        self.btn_note.clicked.connect(self.add_media_note)
+        self.btn_note.setToolTip(tr("Annoter ce moment (M). Pour un intervalle : I au début, O à la fin."))
+        self.btn_track = QPushButton(tr("🎯 Suivre un objet"))
+        self.btn_track.setToolTip(tr("Encadrez un objet ou une personne sur l'image : OpenCV le suit d'image en "
+                                     "image, hors ligne"))
+        self.btn_track.clicked.connect(self.start_tracking)
+        btn_multi = QPushButton(tr("🎥 Multi-caméras"))
+        btn_multi.clicked.connect(self.open_multicam)
+        for x in (self.btn_play, self.slider, self.time_label, self.btn_draw, btn_color, self.btn_note,
+                  self.btn_track, btn_multi):
             ctrl.addWidget(x, 1 if x is self.slider else 0)
         lay.addLayout(ctrl)
 
+        # Ligne de temps de codage : une rangée par thème, intervalles et instants
+        tl_bar = QHBoxLayout()
+        tl_title = QLabel(tr("<b>Ligne de temps de codage</b>"))
+        self.tl_info = QLabel("")
+        btn_fit = QPushButton(tr("↔ Tout afficher"))
+        btn_fit.setToolTip(tr("Revenir à la vue complète (Ctrl + molette pour zoomer)"))
+        btn_tl_csv = QPushButton(tr("📤 Exporter (CSV)"))
+        btn_tl_csv.setToolTip(tr("Une ligne par annotation : thème, début, fin, durée, note"))
+        btn_tl_csv.clicked.connect(self.export_timeline_csv)
+        for x in (tl_title, self.tl_info):
+            tl_bar.addWidget(x)
+        tl_bar.addStretch(1)
+        tl_bar.addWidget(btn_fit)
+        tl_bar.addWidget(btn_tl_csv)
+        lay.addLayout(tl_bar)
+        self.timeline = CodingTimeline()
+        btn_fit.clicked.connect(self.timeline.fit)
+        self.timeline.seekRequested.connect(self.player.setPosition)
+        self.timeline.codeActivated.connect(self._jump_to_note_id)
+        self.timeline.rangeSelected.connect(self._on_timeline_range)
+        self.timeline.spanChanged.connect(self._on_timeline_span)
+        self.timeline.editRequested.connect(self.edit_media_note)
+        self.timeline.deleteRequested.connect(self.delete_media_note)
+        self.tl_scroll = QScrollArea()
+        self.tl_scroll.setWidget(self.timeline)
+        self.tl_scroll.setWidgetResizable(True)
+        self.tl_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self._fit_timeline_height()
+        lay.addWidget(self.tl_scroll)
+        # Courbes physiologiques alignées sur la ligne de temps (enregistrement lié à ce média)
+        self.physio_strip_label = QLabel("")
+        self.physio_strip_label.setVisible(False)
+        lay.addWidget(self.physio_strip_label)
+        self.physio_strip = SignalStrip(label_w=CodingTimeline.LABEL_W, follow=True)
+        self.physio_strip.LANE_H = 38
+        self.physio_strip.setVisible(False)
+        self.physio_strip.seekRequested.connect(self.player.setPosition)
+        self.timeline.viewChanged.connect(self.physio_strip.set_view)
+        lay.addWidget(self.physio_strip)
+
         self.notes_list = QListWidget()
-        self.notes_list.setMaximumHeight(170)
+        self.notes_list.setMaximumHeight(120)
         self.notes_list.itemDoubleClicked.connect(self.jump_to_media_note)
+        self.notes_list.setContextMenuPolicy(Qt.CustomContextMenu)
+        self.notes_list.customContextMenuRequested.connect(self._notes_menu)
         lay.addWidget(self.notes_list)
         return w
+
+    def _build_transcript_panel(self):
+        panel = QWidget()
+        v = QVBoxLayout(panel)
+        v.setContentsMargins(0, 0, 0, 0)
+        head = QHBoxLayout()
+        self.tr_title = QLabel(tr("<b>Verbatim synchronisé</b>"))
+        self.tr_follow = QCheckBox(tr("Suivre la lecture"))
+        self.tr_follow.setChecked(True)
+        self.tr_follow.toggled.connect(lambda on: setattr(self.tr_view, "follow", on))
+        head.addWidget(self.tr_title, 1)
+        head.addWidget(self.tr_follow)
+        v.addLayout(head)
+        self.tr_view = TranscriptView()
+        self.tr_view.lineClicked.connect(self._on_transcript_click)
+        self.tr_view.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.tr_view.customContextMenuRequested.connect(lambda p: self.text_context_menu(self.tr_view, p))
+        v.addWidget(self.tr_view, 1)
+        row = QHBoxLayout()
+        self.tr_btn_code = QPushButton(tr("🏷️ Coder la sélection"))
+        self.tr_btn_code.clicked.connect(self.code_transcript_selection)
+        self.tr_btn_open = QPushButton(tr("📄 Ouvrir dans l'onglet Texte"))
+        self.tr_btn_open.clicked.connect(lambda: self._tr_doc_id and self.open_document(self._tr_doc_id))
+        self.tr_btn_make = QPushButton(tr("📝 Générer le verbatim"))
+        self.tr_btn_make.clicked.connect(lambda: self.current_doc_id and self.generate_verbatim(self.current_doc_id))
+        for b in (self.tr_btn_code, self.tr_btn_open, self.tr_btn_make):
+            row.addWidget(b)
+        v.addLayout(row)
+        self._show_transcript(None)
+        return panel
+
+    def _show_transcript(self, doc):
+        """Affiche le verbatim (ou une invitation à le générer) dans le panneau du lecteur."""
+        self._tr_doc_id = doc["id"] if doc else None
+        self.tr_view.set_current_line(None)
+        if doc is None:
+            self._tr_index = TranscriptIndex([])
+            self.tr_view.setPlainText(tr("Pas encore de verbatim pour ce média.\n\nCliquez sur « 📝 Générer le verbatim » "
+                                         "(Whisper) : chaque ligne horodatée sera ensuite surlignée pendant la lecture, "
+                                         "et un clic sur une ligne y amènera la lecture."))
+            for b, on in ((self.tr_btn_code, False), (self.tr_btn_open, False), (self.tr_btn_make, True)):
+                b.setVisible(on)
+            return
+        content = doc["content"] or ""
+        self._tr_index = TranscriptIndex(line_timings(content, self.db.get_transcript_segments(doc["id"])))
+        ed = self.tr_view
+        ed.blockSignals(True)
+        ed.setCurrentCharFormat(clean_format())
+        ed.setPlainText(content)
+        ed.blockSignals(False)
+        self.apply_highlights(ed, doc["id"])
+        for b, on in ((self.tr_btn_code, True), (self.tr_btn_open, True), (self.tr_btn_make, False)):
+            b.setVisible(on)
+
+    def _transcript_name_candidates(self, media_name):
+        return {f"Verbatim – {media_name}", trf("Verbatim – {0}", media_name)}
+
+    def load_transcript_panel(self):
+        doc = None
+        if self.current_doc_kind == "media" and self.current_doc_id is not None:
+            media = self.db.get_document(self.current_doc_id)
+            doc = self.db.find_transcript(media["id"], self._transcript_name_candidates(media["name"]))
+        self._show_transcript(doc)
+
+    def _media_of_transcript(self, doc):
+        """Média dont ce document texte est le verbatim (lien enregistré, ou nom « Verbatim – … »)."""
+        if doc["source_id"] is not None:
+            return doc["source_id"]
+        for prefix in {"Verbatim – ", trf("Verbatim – {0}", "")}:
+            if prefix and (doc["name"] or "").startswith(prefix):
+                media = self.db.find_media_by_name(doc["name"][len(prefix):])
+                if media is not None:
+                    return media["id"]
+        return None
+
+    def _on_transcript_click(self, pos):
+        t = self._tr_index.time_at_pos(pos)
+        if t is not None:
+            self.player.setPosition(t)
+            self.timeline.set_position(t)
+
+    def code_transcript_selection(self):
+        if self._tr_doc_id is not None and self._code_in_editor(self.tr_view, self._tr_doc_id):
+            self.refresh_media_notes()
+
+    def listen_at_cursor(self):
+        """Depuis un verbatim ouvert dans l'onglet Texte : lire le média à partir de la ligne du curseur."""
+        if self._text_media_id is None or self.current_doc_id is None:
+            return
+        doc = self.db.get_document(self.current_doc_id)
+        index = TranscriptIndex(line_timings(doc["content"] or "", self.db.get_transcript_segments(doc["id"])))
+        t = index.time_at_pos(self.editor.textCursor().position())
+        self._pending_seek = (0 if t is None else t, None)
+        self._play_after_seek = True
+        self.open_document(self._text_media_id)
 
     # ---- Onglet 3 : requêtes
     def _build_query_tab(self):
@@ -216,8 +454,9 @@ class MainWindow(QMainWindow):
     def _build_bib_tab(self):
         w = QWidget()
         lay = QVBoxLayout(w)
-        self.bib_table = QTableWidget(0, 6)
-        self.bib_table.setHorizontalHeaderLabels([tr("ID"), tr("Clé (Zotero)"), tr("Auteurs"), tr("Année"), tr("Titre"), tr("Source")])
+        self.bib_table = QTableWidget(0, 7)
+        self.bib_table.setHorizontalHeaderLabels([tr("ID"), tr("Clé (Zotero)"), tr("Auteurs"), tr("Année"), tr("Titre"),
+                                                  tr("Source"), tr("DOI")])
         self.bib_table.horizontalHeader().setSectionResizeMode(QHeaderView.Interactive)
         self.bib_table.horizontalHeader().setStretchLastSection(True)
         self.bib_table.itemChanged.connect(self._on_bib_changed)
@@ -228,6 +467,11 @@ class MainWindow(QMainWindow):
         self.bib_style.currentTextChanged.connect(lambda _: self.refresh_bib_preview())
         b = QPushButton(tr("📄 Exporter en .docx"))
         b.clicked.connect(self.export_bibliography)
+        self.btn_connector = QPushButton(tr("🌐 Connecter le navigateur…"))
+        self.btn_connector.setToolTip(tr("Extension Chrome / Edge : ajoutez un article à la bibliographie depuis "
+                                         "sa page web, avec son PDF"))
+        self.btn_connector.clicked.connect(self.open_connector)
+        row.addWidget(self.btn_connector)
         row.addWidget(QLabel(tr("Style :")))
         row.addWidget(self.bib_style)
         row.addStretch()
@@ -245,9 +489,13 @@ class MainWindow(QMainWindow):
         self.tree.themeMoved.connect(self.on_theme_moved)
         self.tree.verbatimRequested.connect(self.generate_verbatim)
         self.tree.deleteRequested.connect(self.delete_document)
+        self.tree.colorRequested.connect(self.choose_theme_color)
+        self.tree.colorCleared.connect(lambda p: self.set_theme_color(p, None))
+        self.tree.autoColorRequested.connect(self.auto_color_themes)
         d_tree = QDockWidget(tr("Explorateur de projet"), self)
         d_tree.setWidget(self.tree)
         self.addDockWidget(Qt.LeftDockWidgetArea, d_tree)
+        self.dock_tree = d_tree
 
         # Journal (mémos)
         memo_w = QWidget()
@@ -263,8 +511,10 @@ class MainWindow(QMainWindow):
         row = QHBoxLayout()
         b_new = QPushButton(tr("Nouveau"))
         b_new.clicked.connect(self.new_memo)
+        b_new.setToolTip(tr("Nouveau mémo (Ctrl+M)"))
         b_save = QPushButton(tr("💾 Sauver"))
         b_save.clicked.connect(self.save_memo)
+        b_save.setToolTip(tr("Enregistrer le mémo (Ctrl+S)"))
         b_ref = QPushButton(tr("🔗 Lien Contexte"))
         b_ref.clicked.connect(self.insert_context_link)
         for b in (b_new, b_save, b_ref):
@@ -309,9 +559,32 @@ class MainWindow(QMainWindow):
         a.setShortcut(QKeySequence("Ctrl+I"))
         m.addAction(a)
         m.addSeparator()
+        m.addAction(QAction(tr("🤖 Assistant IA externe (MCP)…"), self, triggered=self.open_mcp_settings))
+        m.addAction(QAction(tr("🤖 Suggestions de codage de l'assistant…"), self, triggered=self.open_mcp_suggestions))
+        m.addSeparator()
         m.addAction(QAction(tr("Quitter"), self, triggered=self.close))
 
+        vid = self.menuBar().addMenu(tr("&Vidéo"))
+        vid.addAction(QAction(tr("🎯 Suivre un objet dans la vidéo ouverte…"), self, triggered=self.start_tracking))
+        vid.addAction(QAction(tr("🎥 Multi-caméras synchronisées…"), self, triggered=self.open_multicam))
+
         v = self.menuBar().addMenu(tr("Afficha&ge"))
+        a = QAction(tr("🔍 Chercher un outil ou une commande…"), self, triggered=self.open_command_palette)
+        a.setShortcut(QKeySequence("Ctrl+P"))
+        a.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        v.addAction(a)
+        mm_menu = v.addMenu(tr("Espaces de travail du projet"))
+        self.module_actions = {}
+        for key, icon, label, tip in modules():
+            act = QAction(f"{icon} {label}", self, checkable=True)
+            act.setChecked(True)
+            act.setToolTip(tip)
+            act.toggled.connect(lambda on, k=key: self.toggle_module(k, on))
+            mm_menu.addAction(act)
+            self.module_actions[key] = act
+        mm_menu.addSeparator()
+        mm_menu.addAction(QAction(tr("Choisir les espaces de travail…"), self, triggered=self.ask_modules))
+        v.addSeparator()
         tm = v.addMenu(tr("Thème de l'interface"))
         group = QActionGroup(self)
         current = theme.saved_theme()
@@ -336,6 +609,10 @@ class MainWindow(QMainWindow):
         a.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
         h.addAction(a)
         h.addAction(QAction(tr("🗺️ Visite guidée de l'interface"), self, triggered=self.start_tour))
+        a = QAction(tr("⌨️ Raccourcis clavier"), self, triggered=self.show_shortcuts)
+        a.setShortcut(QKeySequence("Ctrl+/"))
+        a.setShortcutContext(Qt.ShortcutContext.WidgetShortcut)
+        h.addAction(a)
         h.addAction(QAction(tr("🧭 Quel test choisir ?…"), self, triggered=self.open_test_chooser))
         h.addAction(QAction(tr("🎓 Demander au tuteur…"), self, triggered=lambda: self.open_tutor_popup(
             self, tr("Question libre"), "", None)))
@@ -365,6 +642,10 @@ class MainWindow(QMainWindow):
         self.eeg_workspace.tutor_hook = self.open_tutor_popup
         self.eye_workspace.help_provider = self.help_provider
         self.eye_workspace.tutor_hook = self.open_tutor_popup
+        self.physio_workspace.help_provider = self.help_provider
+        self.multimodal_workspace.help_provider = self.help_provider
+        self.multimodal_workspace.tutor_hook = self.open_tutor_popup
+        self.physio_workspace.tutor_hook = self.open_tutor_popup
         self.rct_workspace.help_provider = self.help_provider
         self.rct_workspace.tutor_hook = self.open_tutor_popup
         self.quant_workspace.level_getter = lambda: self.tutorial_settings.level
@@ -407,9 +688,10 @@ class MainWindow(QMainWindow):
                 self.tabs.setCurrentWidget(self.quant_workspace)
                 getattr(rct_menu, action.split(":", 1)[1])(self.quant_workspace)
                 return
-            target = {"eeg": self.eeg_workspace, "eye": self.eye_workspace, "rct": self.rct_workspace}.get(action.split(":", 1)[0],
+            target = {"eeg": self.eeg_workspace, "eye": self.eye_workspace, "physio": self.physio_workspace,
+                      "rct": self.rct_workspace}.get(action.split(":", 1)[0],
                                                                                  self.quant_workspace)
-            self.tabs.setCurrentWidget(target)
+            self.show_widget(target)
             getattr(target, action.split(":", 1)[-1])()
         TestChooserDialog(open_action, self.open_tutor_popup, self).exec()
 
@@ -431,6 +713,302 @@ class MainWindow(QMainWindow):
         win.show()
         self.close()
 
+    def show_widget(self, w):
+        """Affiche une page, en passant à son espace de travail (réaffiché s'il était masqué)."""
+        self.tabs.setCurrentWidget(w)
+
+    def current_tab_text(self):
+        """Page affichée, précédée de son espace s'il en a plusieurs (« 🧬 Biosignaux › 🧠 EEG »)."""
+        return self.tabs.current_text()
+
+    # ---- modules du projet (espaces de travail affichés)
+    def visible_modules(self):
+        return [k for k in self.tabs.groups() if self.tabs.is_group_visible(k)]
+
+    def set_modules(self, keys, save=True):
+        keys = [k for k in self.tabs.groups() if k in set(keys)] or ["qual"]
+        for k in self.tabs.groups():
+            self.tabs.set_group_visible(k, k in keys)
+        for k, act in getattr(self, "module_actions", {}).items():
+            act.blockSignals(True)
+            act.setChecked(k in keys)
+            act.blockSignals(False)
+        if save:
+            self.db.set_metadata(MODULES_KEY, json.dumps(keys))
+
+    def _apply_modules(self):
+        """Espaces enregistrés pour ce projet ; tous pour un projet existant sans réglage ; pour un projet
+        vide, on demande à quoi il servira."""
+        try:
+            saved = json.loads(self.db.get_metadata(MODULES_KEY) or "null")
+        except ValueError:
+            saved = None
+        if isinstance(saved, list):
+            self.set_modules(saved, save=False)
+            return
+        self.set_modules(self.tabs.groups(), save=False)
+        if not any(self.db.module_content().values()):
+            QTimer.singleShot(0, self.ask_modules)
+
+    def ask_modules(self):
+        """Fenêtre « À quoi servira ce projet ? » (non bloquante)."""
+        dlg = ModulesDialog([(k, f"{icon} {label}", tip) for k, icon, label, tip in modules()],
+                            self.visible_modules(), self)
+        dlg.accepted.connect(lambda: self.set_modules(dlg.selected()))
+        dlg.rejected.connect(lambda: self.set_modules(self.visible_modules()))
+        self._modules_dialog = dlg
+        dlg.open()
+
+    def toggle_module(self, key, on):
+        keys = set(self.visible_modules())
+        keys.add(key) if on else keys.discard(key)
+        if not keys:
+            self.module_actions[key].setChecked(True)
+            return
+        self.set_modules(keys)
+        if on:
+            self.tabs.show_group(key)
+
+    # ---- raccourcis clavier
+    def shortcut_sections(self):
+        """Liste des raccourcis, pour l'aide-mémoire (Aide › Raccourcis clavier)."""
+        return [
+            (tr("Général"), [
+                ("Ctrl+P", tr("Chercher un outil, une commande ou une leçon")),
+                ("Ctrl+/", tr("Cet aide-mémoire")),
+                ("F1", tr("Centre d'apprentissage")),
+                ("Ctrl+I", tr("Importer des documents")),
+                (tr("Ctrl+Maj+1 … 5"), tr("Aller à l'espace de travail 1 à 5 de la barre de gauche")),
+                (tr("Ctrl+Tab / Ctrl+Maj+Tab"), tr("Sous-onglet suivant / précédent")),
+            ]),
+            (tr("Codage du texte (onglet Texte et verbatim du lecteur)"), [
+                ("Ctrl+K", tr("Coder la sélection (choisir le thème)")),
+                ("Ctrl+1 … 9", tr("Coder la sélection avec le thème récent 1 à 9 (ordre du clic droit)")),
+                ("Ctrl+Z", tr("Annuler le dernier codage ou la dernière annotation de la séance")),
+                (tr("Clic droit"), tr("Coder, recoder avec un thème récent, retirer un codage")),
+            ]),
+            (tr("Vidéo et audio (Multimédia et Vue synchronisée)"), [
+                (tr("Espace"), tr("Lecture / pause")),
+                ("← / →", tr("Reculer / avancer de 5 s")),
+                (tr("Maj") + " + ← / →", tr("Reculer / avancer de 1 s")),
+                (tr(", / ."), tr("Image précédente / suivante (met en pause)")),
+                ("M", tr("Annoter ce moment (ou l'intervalle sélectionné)")),
+                (tr("I puis O"), tr("Début puis fin d'un intervalle, puis annotation")),
+            ]),
+            (tr("Journal (mémos)"), [
+                ("Ctrl+M", tr("Nouveau mémo")),
+                ("Ctrl+S", tr("Enregistrer le mémo")),
+            ]),
+        ]
+
+    def show_shortcuts(self):
+        ShortcutsDialog(self.shortcut_sections(), self).exec()
+
+    def _install_shortcuts(self):
+        for n in range(1, 10):
+            QShortcut(QKeySequence(f"Ctrl+{n}"), self, activated=lambda n=n: self.code_with_recent(n))
+        for n in range(1, 6):
+            QShortcut(QKeySequence(f"Ctrl+Shift+{n}"), self, activated=lambda n=n: self.go_to_workspace(n))
+        QShortcut(QKeySequence("Ctrl+Tab"), self, activated=lambda: self.next_subtab(1))
+        QShortcut(QKeySequence("Ctrl+Shift+Tab"), self, activated=lambda: self.next_subtab(-1))
+        QShortcut(QKeySequence("Ctrl+Z"), self, activated=self.undo_last_coding)
+        QShortcut(QKeySequence("Ctrl+M"), self, activated=self.start_new_memo)
+        QShortcut(QKeySequence("Ctrl+S"), self, activated=self.save_memo_shortcut)
+        QShortcut(QKeySequence("Ctrl+/"), self, activated=self.show_shortcuts)
+        QApplication.instance().installEventFilter(self)
+
+    def _coding_editor(self):
+        """Éditeur où coder au clavier : le verbatim du lecteur s'il a une sélection, sinon le texte."""
+        if self.tabs.currentIndex() == TAB_MEDIA and self._tr_doc_id is not None:
+            return self.tr_view, self._tr_doc_id
+        if self.tabs.currentIndex() == TAB_TEXT and self.current_doc_kind == "text" and self.current_doc_id:
+            return self.editor, self.current_doc_id
+        return None, None
+
+    def code_with_recent(self, n):
+        editor, doc_id = self._coding_editor()
+        if editor is None or not editor.textCursor().hasSelection():
+            self.statusBar().showMessage(tr("Sélectionnez d'abord un passage dans le texte ou le verbatim."), 4000)
+            return
+        recent = self.recent_themes()
+        if n > len(recent):
+            self.statusBar().showMessage(trf("Pas de thème récent n° {0} : codez d'abord avec Ctrl+K.", n), 4000)
+            return
+        if self._code_in_editor(editor, doc_id, recent[n - 1]):
+            self._editor_coded(editor)
+            self.statusBar().showMessage(trf("Codé avec « {0} »", recent[n - 1]), 3000)
+
+    def undo_last_coding(self):
+        while self._undo_stack:
+            kind, item_id, editor, doc_id = self._undo_stack.pop()
+            if kind == "code":
+                row = next((r for r in self.db.get_codes(doc_id) if r["id"] == item_id), None)
+                if row is None:
+                    continue
+                self.remove_code(editor, doc_id, item_id)
+                self.statusBar().showMessage(trf("Codage annulé : « {0} »", row["name"]), 4000)
+                return
+            row = self.db.get_video_code(item_id)
+            if row is None:
+                continue
+            self.db.delete_video_code(item_id)
+            self.refresh_media_notes()
+            self.refresh_tree()
+            self.refresh_theme_combos()
+            self.statusBar().showMessage(trf("Annotation annulée : « {0} »", row["name"]), 4000)
+            return
+        self.statusBar().showMessage(tr("Rien à annuler."), 3000)
+
+    def go_to_workspace(self, n):
+        keys = [k for k in self.tabs.groups() if self.tabs.is_group_visible(k)]
+        if n <= len(keys):
+            self.tabs.show_group(keys[n - 1])
+
+    def next_subtab(self, step):
+        g = self.tabs.current_group()
+        if g is None:
+            return
+        tw = self.tabs.group_tabs(g)
+        if tw.count() > 1:
+            tw.setCurrentIndex((tw.currentIndex() + step) % tw.count())
+
+    def start_new_memo(self):
+        self.new_memo()
+        self.dock_memo.show()
+        self.dock_memo.raise_()
+        self.memo_title.setFocus()
+
+    def save_memo_shortcut(self):
+        if self.memo_title.text().strip() or self.memo_editor.toPlainText().strip():
+            self.save_memo()
+            self.statusBar().showMessage(tr("Mémo enregistré."), 3000)
+
+    @staticmethod
+    def _typing_widget(w):
+        """Vrai si le widget attend du texte (les touches vont à lui, pas au lecteur)."""
+        if isinstance(w, (QLineEdit, QAbstractSpinBox)):
+            return True
+        if isinstance(w, (QTextEdit, QPlainTextEdit)):
+            return not w.isReadOnly()
+        if isinstance(w, QComboBox):
+            return w.isEditable()
+        return isinstance(w, QAbstractItemView) and w.state() == QAbstractItemView.State.EditingState
+
+    def eventFilter(self, obj, ev):
+        """Touches du lecteur (Espace, flèches, virgule/point, M, I, O) quand Multimédia ou la Vue synchronisée
+        est affichée et que l'on n'est pas en train de saisir du texte."""
+        if ev.type() != QEvent.Type.KeyPress or not self.isActiveWindow():
+            return False
+        if QApplication.activeModalWidget() is not None or QApplication.activePopupWidget() is not None:
+            return False
+        page = self.tabs.currentWidget()
+        media = page is not None and self.tabs.currentIndex() == TAB_MEDIA and self.current_doc_kind == "media"
+        sync = page is getattr(self, "multimodal_workspace", None)
+        if not (media or sync) or self._typing_widget(QApplication.focusWidget()):
+            return False
+        mods = ev.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        if mods not in (Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ShiftModifier):
+            return False
+        return self.media_key(ev.key(), bool(mods & Qt.KeyboardModifier.ShiftModifier), sync)
+
+    def _frame_ms(self):
+        try:
+            fps = float(self.player.metaData().value(QMediaMetaData.Key.VideoFrameRate) or 0)
+        except (TypeError, ValueError):
+            fps = 0
+        return 1000.0 / fps if fps > 1 else 40.0
+
+    def media_key(self, key, shift, sync=False):
+        """Action d'une touche du lecteur ; True si elle a été utilisée."""
+        if sync:
+            mm = self.multimodal_workspace
+            pos, seek, toggle = mm.position, mm.seek, mm.toggle_play
+            frame = 40.0
+        else:
+            pos, seek, toggle = self.player.position(), self.player.setPosition, self.toggle_play
+            frame = self._frame_ms()
+        K = Qt.Key
+        if key == K.Key_Space:
+            toggle()
+        elif key in (K.Key_Left, K.Key_Right):
+            step = (1000 if shift else 5000) * (-1 if key == K.Key_Left else 1)
+            seek(max(0, int(pos + step)))
+        elif key in (K.Key_Comma, K.Key_Period, K.Key_Less, K.Key_Greater):
+            if sync:
+                mm.pause()
+            else:
+                self.player.pause()
+            step = -frame if key in (K.Key_Comma, K.Key_Less) else frame
+            seek(max(0, int(round(pos + step))))
+        elif sync:
+            return False
+        elif key == K.Key_M:
+            self.add_media_note()
+        elif key == K.Key_I:
+            self._mark_in = pos
+            self.timeline.clear_selection()
+            self.statusBar().showMessage(trf("Début de l'intervalle : {0} (O pour la fin)", mmss(pos)), 6000)
+        elif key == K.Key_O:
+            if self._mark_in is None or pos <= self._mark_in:
+                self.statusBar().showMessage(tr("Posez d'abord le début avec I, puis avancez la lecture."), 4000)
+                return True
+            self.player.pause()
+            self.timeline.set_selection(self._mark_in, pos)
+            self._mark_in = None
+            self.add_media_note()
+        else:
+            return False
+        return True
+
+    # ---- recherche rapide (Ctrl+P)
+    def palette_entries(self):
+        entries = []
+        for i in range(self.tabs.count()):
+            key = self.tabs.group_of(i)
+            where = self.tabs.group_label(key)
+            if not self.tabs.is_group_visible(key):
+                where += " " + tr("(masqué : sera réaffiché)")
+            entries.append((trf("Aller à : {0}", self.tabs.tabText(i)), where,
+                            lambda i=i: self.tabs.setCurrentIndex(i)))
+
+        def walk(menu, path, page):
+            for act in menu.actions():
+                if act.isSeparator() or not act.isVisible():
+                    continue
+                text = act.text().replace("&", "").strip()
+                if act.menu() is not None:
+                    walk(act.menu(), path + [text], page)
+                elif text and act.isEnabled():
+                    def run(a=act, p=page):
+                        if p is not None:
+                            self.tabs.setCurrentWidget(p)
+                        a.trigger()
+                    entries.append((text, " › ".join(path), run))
+        walk(self.menuBar(), [tr("Menu")], None)
+        for page in (self.quant_workspace, self.eeg_workspace, self.eye_workspace, self.physio_workspace,
+                     self.rct_workspace):
+            i = self.tabs.indexOf(page)
+            walk(page.menubar, [self.tabs.group_label(self.tabs.group_of(i)), self.tabs.tabText(i)], page)
+        seen = {e[0] for e in entries}
+        for i in range(self.tabs.count()):
+            page = self.tabs.widget(i)
+            for b in page.findChildren(QPushButton):
+                text = b.text().replace("&", "").strip()
+                if len([c for c in text if c.isalpha()]) < 3 or text in seen or not b.isEnabled():
+                    continue
+                seen.add(text)
+                entries.append((text, f"{self.tabs.group_label(self.tabs.group_of(i))} › {self.tabs.tabText(i)}",
+                                lambda b=b, i=i: (self.tabs.setCurrentIndex(i), b.click())))
+        for lesson in self.learning.lessons:
+            entries.append((trf("🎓 Leçon : {0}", lesson.title), tr("Centre d'apprentissage"),
+                            lambda lid=lesson.id: (self.show_learning(), self.learning.open_lesson(lid))))
+        return entries
+
+    def open_command_palette(self):
+        dlg = CommandPalette(self.palette_entries(), self)
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.chosen is not None:
+            QTimer.singleShot(0, dlg.chosen)
+
     def tutorial_target(self, name):
         """Zone de l'interface désignée par une ligne « cible: » d'une leçon → (widget, QRect | None)."""
         if not name:
@@ -440,9 +1018,17 @@ class MainWindow(QMainWindow):
             name = name.replace("tab:", "onglet:", 1)
         if name.startswith("onglet:"):
             key = name.split(":", 1)[1].strip().lower()
-            for i in range(self.tabs.count()):
+            for i in range(self.tabs.count()):     # l'icône de l'espace d'abord, puis le sous-onglet
                 if key in self.tabs.tabText(i).lower():
-                    return self.tabs.tabBar(), self.tabs.tabBar().tabRect(i)
+                    g = self.tabs.group_of(i)
+                    if not self.tabs.is_group_visible(g):     # une leçon réaffiche un module masqué
+                        self.set_modules(self.visible_modules() + [g])
+                    return self.tabs.page_target(i)
+            for g in self.tabs.groups():
+                if key in self.tabs.group_label(g).lower():
+                    if not self.tabs.is_group_visible(g):
+                        self.set_modules(self.visible_modules() + [g])
+                    return self.tabs.group_button(g), self.tabs.group_button(g).rect()
             return None
         if name.startswith("quant_onglet:"):
             key = name.split(":", 1)[1].strip().lower()
@@ -452,10 +1038,10 @@ class MainWindow(QMainWindow):
             return None
         widgets = {
             "arbre": self.tree, "editeur": self.editor, "bouton_importer": self.btn_import,
-            "bouton_coder": self.btn_code, "media": self.video_view, "notes_media": self.notes_list,
+            "bouton_coder": self.btn_code, "media": self.video_view, "notes_media": self.notes_list, "ligne_temps": self.timeline, "verbatim_media": self.tr_view,
             "autocodage": self.q_word, "cooccurrence": self.q_a, "resultats_requete": self.q_result,
             "matrice": self.heatmap, "bibliographie": self.bib_table, "memos": self.memo_editor,
-            "liste_memos": self.memo_list, "ia": self.chat, "onglets": self.tabs.tabBar(),
+            "liste_memos": self.memo_list, "ia": self.chat, "onglets": self.tabs.sidebar, "recherche": self.tabs.search_button,
             "quant_menus": ws.menubar, "quant_jeu": ws.ds_combo, "quant_onglets": ws.tabs.tabBar(),
             "quant_donnees": ws.data_view, "quant_variables": ws.var_view, "quant_resultats": ws.output,
             "quant_plan": ws.outline, "apprentissage": self.learning.stack, "tuteur": self.learning.chat.input,
@@ -465,6 +1051,8 @@ class MainWindow(QMainWindow):
             "oculo_menus": self.eye_workspace.menubar, "oculo_stimulus": self.eye_workspace.view,
             "oculo_liste": self.eye_workspace.rec_combo, "oculo_zones": self.eye_workspace.aoi_list,
             "oculo_essai": self.eye_workspace.trial_combo,
+            "physio_menus": self.physio_workspace.menubar, "physio_signal": self.physio_workspace.view,
+            "physio_liste": self.physio_workspace.rec_combo, "physio_evenements": self.physio_workspace.events_list,
             "rando_menus": self.rct_workspace.menubar, "rando_liste": self.rct_workspace.trial_combo,
             "rando_participants": self.rct_workspace.table, "rando_journal": self.rct_workspace.log,
             "rando_randomiser": self.rct_workspace.btn_rand, "rando_levee": self.rct_workspace.btn_unblind,
@@ -478,8 +1066,7 @@ class MainWindow(QMainWindow):
         if self.learning.lesson is not None:
             lines.append(trf("Leçon en cours ({0}) : ", TRACKS.get(self.learning.lesson.track, ''))
                          + self.learning.current_page_text()[:1800])
-        tab = self.tabs.tabText(self.tabs.currentIndex())
-        lines.append(trf("Onglet actif : {0}", tab))
+        lines.append(trf("Onglet actif : {0}", self.current_tab_text()))
         themes = self.db.get_theme_names()
         if themes:
             lines.append(tr("Thèmes de codage du projet : ") + ", ".join(themes[:40]))
@@ -525,8 +1112,14 @@ class MainWindow(QMainWindow):
         self._set_ai_busy(False)
 
     def _start_api_server(self):
-        self.api_worker = APIServerWorker(self.db_path)
+        self.api_worker = APIServerWorker(self.db_path, tokens=connector_window.saved_tokens())
         self.api_worker.error.connect(lambda m: self.statusBar().showMessage(m, 8000))
+        self.api_worker.captured.connect(self._on_web_capture)
+        self.api_worker.paired.connect(
+            lambda token: connector_window.save_tokens(connector_window.saved_tokens() + [token]))
+        self.api_worker.mcpAccess.connect(self._on_mcp_access)
+        self.api_worker.mcpSuggestion.connect(self._on_mcp_suggestion)
+        self.apply_mcp_config()
         self.api_worker.start()
 
     def _start_update_check(self):
@@ -544,7 +1137,8 @@ class MainWindow(QMainWindow):
         self.refresh_heatmap()
 
     def refresh_tree(self):
-        self.tree.populate(self.db.get_documents(), self.db.get_theme_names(), self.db.get_video_theme_names())
+        self.tree.populate(self.db.get_documents(), self.db.get_theme_names(), self.db.get_video_theme_names(),
+                           self.db.get_theme_colors())
 
     def refresh_theme_combos(self):
         themes = self.db.get_theme_names()
@@ -555,6 +1149,10 @@ class MainWindow(QMainWindow):
             combo.setCurrentText(current if combo.isEditable() else (current if current in themes else ""))
 
     def _on_tab_changed(self, idx):
+        if self.tabs.widget(idx) is getattr(self, "multimodal_workspace", None):
+            self.multimodal_workspace.refresh_references()
+        elif hasattr(self, "multimodal_workspace"):
+            self.multimodal_workspace.pause()
         if idx == TAB_VIZ:
             self.refresh_heatmap()
         elif idx == TAB_BIB:
@@ -567,21 +1165,36 @@ class MainWindow(QMainWindow):
             return
         self.player.stop()
         self.current_doc_id = doc_id
-        content = doc["content"] or ""
         self.doc_label.setText(doc["name"])
-        if content.startswith(("VIDEO_FILE:", "AUDIO_FILE:")):
+        if doc["kind"] in ("video", "audio"):
             self.current_doc_kind = "media"
-            path = content.split(":", 1)[1]
+            path = doc["media_path"]
             if not os.path.exists(path):
                 QMessageBox.warning(self, tr("Fichier introuvable"), trf("Le fichier multimédia est introuvable :\n{0}", path))
             self._shown_note_id = None
             self.video_view.clear_drawings()
-            self.player.setSource(QUrl.fromLocalFile(path))
+            url = QUrl.fromLocalFile(path)
+            same = self.player.source() == url
+            self.player.setSource(url)
+            if same and self._pending_seek:                # même fichier : Qt ne renvoie pas « LoadedMedia »
+                self._on_media_status(QMediaPlayer.MediaStatus.LoadedMedia)
+            self.load_transcript_panel()
+            self.btn_track.setEnabled(doc["kind"] == "video")
+            self._tracks = self.db.get_video_tracks(doc_id)
+            self._hidden_tracks = set()
+            self.video_view.set_track_overlay([])
+            total = max(self.media_split.width(), 600)        # vidéo : image en grand ; audio : verbatim en grand
+            share = 0.6 if doc["kind"] == "video" else 0.25
+            self.media_split.setSizes([int(total * share), total - int(total * share)])
             self.refresh_media_notes()
+            self.load_physio_strip()
+            self.btn_listen.setVisible(False)
             self.tabs.setCurrentIndex(TAB_MEDIA)
         else:
             self.current_doc_kind = "text"
-            self.load_text_document(content)
+            self.load_text_document(doc["content"] or "")
+            self._text_media_id = self._media_of_transcript(doc)
+            self.btn_listen.setVisible(self._text_media_id is not None)
             self.tabs.setCurrentIndex(TAB_TEXT)
 
     def load_text_document(self, content):
@@ -612,6 +1225,9 @@ class MainWindow(QMainWindow):
             self.current_doc_id = self.current_doc_kind = None
             self.doc_label.setText(tr("Aucun document ouvert"))
         self.db.delete_document(doc_id)
+        if doc_id == self._tr_doc_id:
+            self.load_transcript_panel()
+            self.refresh_media_notes()
         self.refresh_all()
 
     # ================================================================== import
@@ -647,9 +1263,9 @@ class MainWindow(QMainWindow):
         name, ext = os.path.basename(path), os.path.splitext(path)[1].lower()
         """Importe un fichier et renvoie l'identifiant du document créé."""
         if ext in VIDEO_EXT:
-            return self.db.add_document(name, f"VIDEO_FILE:{path}")
+            return self.db.add_media_document(name, "video", path)
         if ext in AUDIO_EXT:
-            return self.db.add_document(name, f"AUDIO_FILE:{path}")
+            return self.db.add_media_document(name, "audio", path)
         if ext == ".docx":
             text = "\n".join(p.text for p in DocxDocument(path).paragraphs)
             return self.db.add_document(name, text)
@@ -719,70 +1335,240 @@ class MainWindow(QMainWindow):
     def code_selection(self):
         if self.current_doc_kind != "text" or self.current_doc_id is None:
             return
-        cursor = self.editor.textCursor()
+        self._code_in_editor(self.editor, self.current_doc_id)
+
+    def _code_in_editor(self, editor, doc_id, theme_name=None):
+        """Code la sélection d'un éditeur (onglet Texte ou verbatim du lecteur) ; True si un code a été créé.
+        Sans `theme_name`, le thème est demandé."""
+        cursor = editor.textCursor()
         if not cursor.hasSelection():
-            return
-        segment = cursor.selectedText().replace("\u2029", "\n").replace("\u2028", "\n").strip()
+            return False
+        raw = cursor.selectedText().replace("\u2029", "\n").replace("\u2028", "\n")
+        segment = raw.strip()
         if not segment:
-            return
-        theme_name = self._ask_theme()
+            return False
+        # positions QTextCursor (unités UTF-16) de l'extrait sans les espaces de bord
+        start = cursor.selectionStart() + utf16_len(raw[:len(raw) - len(raw.lstrip())])
+        end = start + utf16_len(segment)
+        theme_name = theme_name or self._ask_theme()
         if not theme_name:
-            return
-        fmt = QTextCharFormat()
-        fmt.setBackground(QColor(theme.color("highlight")))
-        cursor.mergeCharFormat(fmt)
-        self.db.add_code(self.current_doc_id, theme_name, segment)
-        # Anti « pinceau collant »
+            return False
+        code_id = self.db.add_code(doc_id, theme_name, segment, start, end, "manual")
+        self._undo_stack.append(("code", code_id, editor, doc_id))
+        self._remember_theme(theme_name)
+        # Anti « pinceau collant » (avant de surligner : setCurrentCharFormat s'applique à une sélection)
         cursor.clearSelection()
-        self.editor.setTextCursor(cursor)
-        self.editor.setCurrentCharFormat(clean_format())
+        editor.setTextCursor(cursor)
+        editor.setCurrentCharFormat(clean_format())
+        self.apply_highlights(editor, doc_id)
         self.refresh_tree()
         self.refresh_theme_combos()
+        return True
 
-    def apply_highlights(self):
-        """Réapplique les surlignages depuis la base (robuste aux sauts de ligne des PDF)."""
-        if self.current_doc_id is None or self.current_doc_kind != "text":
-            return
-        ed = self.editor
+    # ---- menu contextuel du texte : coder, recoder avec un thème récent, retirer un codage
+    RECENT_KEY = "recent_themes"
+
+    def recent_themes(self):
+        try:
+            names = json.loads(self.db.get_metadata(self.RECENT_KEY) or "[]")
+        except ValueError:
+            names = []
+        existing = set(self.db.get_theme_names())
+        return [n for n in names if n in existing][:9]
+
+    def _remember_theme(self, name):
+        names = [name] + [n for n in self.recent_themes() if n != name]
+        self.db.set_metadata(self.RECENT_KEY, json.dumps(names[:9]))
+
+    def _editor_doc(self, editor):
+        if editor is self.editor:
+            return self.current_doc_id if self.current_doc_kind == "text" else None
+        return self._tr_doc_id
+
+    def _editor_coded(self, editor):
+        """Après un codage ou un retrait depuis un éditeur : mettre à jour ce qui en dépend."""
+        if editor is self.tr_view:
+            self.refresh_media_notes()
+
+    def text_context_menu(self, editor, pos):
+        """Clic droit dans le texte : options de codage au-dessus du menu habituel (copier, tout sélectionner…)."""
+        menu = self.build_text_menu(editor, pos)
+        menu.exec(editor.viewport().mapToGlobal(pos))
+        menu.deleteLater()
+
+    def build_text_menu(self, editor, pos):
+        doc_id = self._editor_doc(editor)
+        menu = editor.createStandardContextMenu(pos)
+        first = menu.actions()[0] if menu.actions() else None
+        items = []
+        if doc_id is not None and editor.textCursor().hasSelection():
+            colors = self.db.get_theme_colors()
+            a = QAction(tr("🏷️ Coder la sélection…") + "\tCtrl+K", menu)
+            a.triggered.connect(lambda: self._code_in_editor(editor, doc_id) and self._editor_coded(editor))
+            items.append(a)
+            for n, name in enumerate(self.recent_themes()[:6], 1):
+                a = QAction(trf("Coder avec « {0} »", name) + f"\tCtrl+{n}", menu)
+                col = theme_color_of(colors, name)
+                if col:
+                    a.setIcon(color_swatch(col))
+                a.triggered.connect(lambda _=False, n=name: self._code_in_editor(editor, doc_id, n)
+                                    and self._editor_coded(editor))
+                items.append(a)
+            all_names = self.db.get_theme_names()
+            if all_names:
+                sub = QMenu(tr("Coder avec un autre thème"), menu)
+                for name in all_names:
+                    a = sub.addAction(name)
+                    col = theme_color_of(colors, name)
+                    if col:
+                        a.setIcon(color_swatch(col))
+                    a.triggered.connect(lambda _=False, n=name: self._code_in_editor(editor, doc_id, n)
+                                        and self._editor_coded(editor))
+                items.append(sub.menuAction())
+        if doc_id is not None:
+            at = editor.cursorForPosition(pos).position()
+            sel = editor.textCursor()
+            lo, hi = (sel.selectionStart(), sel.selectionEnd()) if sel.hasSelection() else (at, at + 1)
+            hits = [r for r in self.db.get_codes(doc_id)
+                    if r["start_pos"] is not None and r["start_pos"] < hi and r["end_pos"] > lo]
+            for r in hits[:8]:
+                excerpt = (r["segment"] or "").replace("\n", " ")
+                excerpt = excerpt[:40] + ("…" if len(excerpt) > 40 else "")
+                a = QAction(trf("✖ Retirer le codage « {0} » ({1})", r["name"], excerpt), menu)
+                a.triggered.connect(lambda _=False, cid=r["id"]: self.remove_code(editor, doc_id, cid))
+                items.append(a)
+        if items:
+            for a in items:
+                menu.insertAction(first, a)
+            menu.insertSeparator(first)
+        return menu
+
+    def remove_code(self, editor, doc_id, code_id):
+        self.db.delete_code(code_id)
+        self.apply_highlights(editor, doc_id)
+        self.refresh_tree()
+        self.refresh_theme_combos()
+        self._editor_coded(editor)
+
+    def apply_highlights(self, ed=None, doc_id=None):
+        """Réapplique les surlignages depuis la base (robuste aux sauts de ligne des PDF), dans la couleur de
+        chaque thème. Là où plusieurs thèmes se chevauchent : couleur mêlée, soulignement pointillé, et la liste
+        des thèmes en info-bulle. Par défaut : document texte de l'onglet Texte ; sinon l'éditeur et le document
+        donnés (verbatim du lecteur)."""
+        if ed is None:
+            if self.current_doc_id is None or self.current_doc_kind != "text":
+                return
+            ed, doc_id = self.editor, self.current_doc_id
         doc = ed.document()
-        fmt = QTextCharFormat()
-        fmt.setBackground(QColor(theme.color("highlight")))
+        spans = []                                       # (début, fin, thème)
+        n_chars = doc.characterCount() - 1
+        for row in self.db.get_codes(doc_id):
+            seg = (row["segment"] or "").replace("\u2029", "\n").strip()
+            name = row["name"]
+            if row["start_pos"] is not None and row["end_pos"] <= n_chars:
+                c = QTextCursor(doc)
+                c.setPosition(row["start_pos"])
+                c.setPosition(row["end_pos"], QTextCursor.MoveMode.KeepAnchor)
+                if c.selectedText().split() == seg.split():      # le texte n'a pas changé à cet endroit
+                    spans.append((row["start_pos"], row["end_pos"], name))
+                    continue
+            # extrait sans position (non retrouvé à la conversion) ou texte modifié : recherche tolérante
+            parts = [re.escape(p.strip()) for p in re.split(r"\s*\n\s*", seg) if p.strip()]
+            if not parts:
+                continue
+            rx = QRegularExpression(r"\s+".join(parts))
+            pos, found = 0, False
+            while True:
+                c = doc.find(rx, pos)
+                if c.isNull():
+                    break
+                spans.append((c.selectionStart(), c.selectionEnd(), name))
+                found = True
+                pos = max(c.selectionEnd(), pos + 1)
+            if not found:                # plusieurs blocs : repli sur le texte brut du document
+                spans += [(a, b, name) for a, b in self._highlight_fallback(doc, seg)]
+        colors = self.db.get_theme_colors()
+        default = theme.color("highlight")
         ed.blockSignals(True)
         cursor = QTextCursor(doc)
-        cursor.setPosition(0)               # QTextCursor.Start
         cursor.beginEditBlock()
         try:
-            for row in self.db.get_codes(self.current_doc_id):
-                seg = (row["segment"] or "").replace("\u2029", "\n").strip()
-                parts = [re.escape(p.strip()) for p in re.split(r"\s*\n\s*", seg) if p.strip()]
-                if not parts:
-                    continue
-                rx = QRegularExpression(r"\s+".join(parts))
-                pos, found = 0, False
-                while True:
-                    c = doc.find(rx, pos)
-                    if c.isNull():
-                        break
-                    c.mergeCharFormat(fmt)
-                    found = True
-                    pos = max(c.selectionEnd(), pos + 1)
-                if not found:                # plusieurs blocs : repli sur le texte brut du document
-                    self._highlight_fallback(doc, seg, fmt)
+            clear = QTextCharFormat()
+            clear.setBackground(QBrush(Qt.GlobalColor.transparent))
+            clear.setUnderlineStyle(QTextCharFormat.UnderlineStyle.NoUnderline)
+            clear.setToolTip("")
+            cursor.select(QTextCursor.SelectionType.Document)
+            cursor.mergeCharFormat(clear)
+            for a, b, names in self._overlap_segments(spans):
+                cols = sorted({theme_color_of(colors, n) or default for n in names})
+                fmt = QTextCharFormat()
+                fmt.setBackground(QColor(default) if cols == [default] else highlight_color(cols))
+                fmt.setToolTip("\n".join(sorted(names, key=str.casefold)))
+                if len(names) > 1:
+                    fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.DotLine)
+                    fmt.setUnderlineColor(QColor(theme.color("strong")))
+                c = QTextCursor(doc)
+                c.setPosition(a)
+                c.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
+                c.mergeCharFormat(fmt)
         finally:
             cursor.endEditBlock()
             ed.blockSignals(False)
 
     @staticmethod
-    def _highlight_fallback(doc, seg, fmt):
+    def _overlap_segments(spans):
+        """Découpe des extraits qui peuvent se chevaucher en morceaux consécutifs → [(début, fin, {thèmes})]."""
+        cuts = sorted({p for a, b, _ in spans for p in (a, b)})
+        out = []
+        for a, b in zip(cuts, cuts[1:]):
+            names = {n for s, e, n in spans if s < b and e > a}
+            if names:
+                out.append((a, b, names))
+        return out
+
+    @staticmethod
+    def _highlight_fallback(doc, seg):
         tokens = seg.split()
         if not tokens:
-            return
+            return []
         rx = re.compile(r"\s+".join(re.escape(t) for t in tokens))
-        for m in rx.finditer(doc.toPlainText()):
-            c = QTextCursor(doc)
-            c.setPosition(m.start())
-            c.setPosition(m.end(), QTextCursor.MoveMode.KeepAnchor)
-            c.mergeCharFormat(fmt)
+        return [(m.start(), m.end()) for m in rx.finditer(doc.toPlainText())]
+
+    # ---- couleurs des thèmes
+    def choose_theme_color(self, path):
+        colors = self.db.get_theme_colors()
+        dlg = QColorDialog(QColor(theme_color_of(colors, path) or THEME_PALETTE[0]), self)
+        dlg.setWindowTitle(trf("Couleur du thème « {0} »", path))
+        for i, c in enumerate(THEME_PALETTE[:16]):
+            QColorDialog.setCustomColor(i, QColor(c))
+        if dlg.exec() == QDialog.DialogCode.Accepted and dlg.selectedColor().isValid():
+            self.set_theme_color(path, dlg.selectedColor().name())
+
+    def set_theme_color(self, path, color):
+        self.db.set_theme_color(path, color)
+        self.refresh_theme_colors()
+
+    def auto_color_themes(self):
+        """Donne une couleur de la palette à chaque thème principal qui n'en a pas (les sous-thèmes la héritent)."""
+        colors = self.db.get_theme_colors()
+        used = set(colors.values())
+        free = [c for c in THEME_PALETTE if c not in used] or list(THEME_PALETTE)
+        roots = sorted({p.split("/")[0] for p in self.db.get_theme_names()}, key=str.casefold)
+        n = 0
+        for r in roots:
+            if theme_color_of(colors, r) is None:
+                self.db.set_theme_color(r, free[n % len(free)])
+                n += 1
+        self.refresh_theme_colors()
+
+    def refresh_theme_colors(self):
+        """Après un changement de couleur : arbre, texte, verbatim et ligne de temps."""
+        self.refresh_tree()
+        self.apply_highlights()
+        if self._tr_doc_id is not None:
+            self.apply_highlights(self.tr_view, self._tr_doc_id)
+        self.timeline.theme_colors = self.db.get_theme_colors()
+        self.refresh_media_notes()
 
     # ================================================================== thèmes
     def on_theme_moved(self, old_path, new_path):
@@ -820,16 +1606,45 @@ class MainWindow(QMainWindow):
         self.notes_list.clear()
         self._notes_cache = []
         if self.current_doc_id is None or self.current_doc_kind != "media":
+            self.timeline.set_codes([])
+            self.tl_info.setText("")
             return
+        self.timeline.theme_colors = self.db.get_theme_colors()
         self._notes_cache = list(self.db.get_video_codes(self.current_doc_id))
+        self._derived_cache = []
+        if self._tr_doc_id is not None and self._tr_index:
+            for c in self.db.get_codes(self._tr_doc_id):
+                span = (self._tr_index.span_for_positions(c["start_pos"], c["end_pos"])
+                        if c["start_pos"] is not None else None)
+                if span:
+                    self._derived_cache.append({"id": c["id"], "name": c["name"], "timestamp": span[0],
+                                                "end_ms": span[1], "note": (c["segment"] or "")[:120]})
+        self._tracks = self.db.get_video_tracks(self.current_doc_id)
+        track_marks = [{"id": t["id"], "name": "🎯 " + t["label"], "timestamp": t["start_ms"], "end_ms": t["end_ms"],
+                        "note": tr("piste de suivi automatique")} for t in self._tracks]
+        self.timeline.set_codes(self._notes_cache, self._derived_cache + track_marks)
+        self._fit_timeline_height()
+        n_int = sum(1 for r in self._notes_cache if r["end_ms"] is not None)
+        self.tl_info.setText(trf("{0} annotation(s), dont {1} intervalle(s)", len(self._notes_cache), n_int)
+                             if self._notes_cache else "")
         for r in self._notes_cache:
-            item = QListWidgetItem(f"[{mmss(r['timestamp'])}] {r['name']} : {r['note'] or ''}")
+            item = QListWidgetItem(f"[{time_span(r['timestamp'], r['end_ms'])}] {r['name']} : {r['note'] or ''}")
             item.setData(Qt.UserRole, r["id"])
             color = self._drawing_color(r["drawing_data"])
             if color:
                 pm = QPixmap(16, 16)
                 pm.fill(QColor(color))
                 item.setIcon(QIcon(pm))
+            self.notes_list.addItem(item)
+        for t in self._tracks:
+            item = QListWidgetItem(trf("🎯 [{0}] {1} : piste de suivi ({2})", time_span(t["start_ms"], t["end_ms"]),
+                                       t["label"], video_track.TRACKERS.get(t["method"], t["method"])))
+            item.setData(Qt.UserRole + 1, t["id"])
+            pm = QPixmap(16, 16)
+            pm.fill(QColor(t["color"] or "#FFEB3B"))
+            item.setIcon(QIcon(pm))
+            if t["id"] in self._hidden_tracks:
+                item.setForeground(QColor("gray"))
             self.notes_list.addItem(item)
 
     @staticmethod
@@ -844,10 +1659,29 @@ class MainWindow(QMainWindow):
             return data.get("color") or "#FF1744"
         return None
 
+    def _fit_timeline_height(self):
+        """La zone de la ligne de temps s'ajuste au nombre de thèmes (au-delà de 8 rangées, elle défile)."""
+        frame = 2 * self.tl_scroll.frameWidth()
+        self.tl_scroll.setFixedHeight(min(self.timeline.minimumHeight(), CodingTimeline.RULER_H +
+                                          8 * CodingTimeline.LANE_H + 4) + frame)
+
+    def _on_duration(self, d):
+        self.slider.setRange(0, d)
+        self.timeline.set_duration(d)
+        self.physio_strip.duration = max(int(d), 1)
+
     def update_slider(self, pos):
         if not self.slider.isSliderDown():
             self.slider.setValue(pos)
         self.time_label.setText(mmss(pos))
+        self.timeline.set_position(pos)
+        if self.physio_strip.isVisible():
+            self.physio_strip.set_position(pos)
+        if self._tracks:
+            self._update_track_overlay(pos)
+        if self._tr_index:
+            i = self._tr_index.line_at_time(pos)
+            self.tr_view.set_current_line(self._tr_index.timings[i][2:4] if i >= 0 else None)
         if self.current_doc_kind != "media":
             return
         # tolérance de ±1000 ms (keyframes)
@@ -878,11 +1712,15 @@ class MainWindow(QMainWindow):
             self._save_media_note(None)
 
     def _save_media_note(self, drawing_json):
-        dlg = AnnotationDialog(self.db.get_theme_names(), self, tr("Annotation à ") + mmss(self.player.position()))
+        sel = self.timeline.selection
+        start, end = sel if sel else (self.player.position(), None)
+        dlg = AnnotationDialog(self.db.get_theme_names(), self, tr("Annotation à ") + time_span(start, end))
         if dlg.exec() != AnnotationDialog.Accepted:
             return False
         theme, note = dlg.values()
-        note_id = self.db.add_video_code(self.current_doc_id, theme, note, self.player.position(), drawing_json)
+        note_id = self.db.add_video_code(self.current_doc_id, theme, note, start, drawing_json, end)
+        self._undo_stack.append(("video", note_id, None, self.current_doc_id))
+        self.timeline.clear_selection()
         self._shown_note_id = note_id
         self.refresh_media_notes()
         self.refresh_tree()
@@ -890,9 +1728,315 @@ class MainWindow(QMainWindow):
         return True
 
     def jump_to_media_note(self, item):
-        row = self.db.get_video_code(item.data(Qt.UserRole))
+        track_id = item.data(Qt.UserRole + 1)
+        if track_id is not None:
+            t = self.db.get_video_track(track_id)
+            if t:
+                self._seek_to(t["start_ms"])
+            return
+        self._jump_to_note_id(item.data(Qt.UserRole))
+
+    def _jump_to_note_id(self, note_id):
+        row = self.db.get_video_code(note_id)
         if row:
             self._seek_to(row["timestamp"], row)
+
+    def _on_timeline_range(self, start, end):
+        if start < 0:
+            self.btn_note.setText(tr("🔖 Annoter ce moment"))
+        else:
+            self.btn_note.setText(trf("🔖 Annoter {0}", time_span(start, end)))
+            self.player.pause()
+            self.player.setPosition(start)
+
+    def _on_timeline_span(self, note_id, start, end):
+        self.db.update_video_code_span(note_id, start, None if end < 0 else end)
+        self.refresh_media_notes()
+
+    def _notes_menu(self, pos):
+        item = self.notes_list.itemAt(pos)
+        if item is None:
+            return
+        if item.data(Qt.UserRole + 1) is not None:
+            self._track_menu(item.data(Qt.UserRole + 1), self.notes_list.viewport().mapToGlobal(pos))
+            return
+        menu = QMenu(self)
+        a_edit = menu.addAction(tr("✏️ Modifier l'annotation…"))
+        a_del = menu.addAction(tr("🗑️ Supprimer l'annotation"))
+        chosen = menu.exec(self.notes_list.viewport().mapToGlobal(pos))
+        if chosen is a_edit:
+            self.edit_media_note(item.data(Qt.UserRole))
+        elif chosen is a_del:
+            self.delete_media_note(item.data(Qt.UserRole))
+
+    def edit_media_note(self, note_id):
+        row = self.db.get_video_code(note_id)
+        if row is None:
+            return
+        dlg = AnnotationDialog(self.db.get_theme_names(), self,
+                               tr("Annotation à ") + time_span(row["timestamp"], row["end_ms"]))
+        dlg.theme.setCurrentText(row["name"])
+        dlg.note.setText(row["note"] or "")
+        if dlg.exec() != AnnotationDialog.Accepted:
+            return
+        theme, note = dlg.values()
+        self.db.update_video_code(note_id, theme, note)
+        self.refresh_media_notes()
+        self.refresh_tree()
+        self.refresh_theme_combos()
+
+    def delete_media_note(self, note_id):
+        row = self.db.get_video_code(note_id)
+        if row is None:
+            return
+        ok = QMessageBox.question(self, tr("Supprimer l'annotation"),
+                                  trf("Supprimer l'annotation « {0} » à {1} ?", row["name"],
+                                      time_span(row["timestamp"], row["end_ms"])))
+        if ok != QMessageBox.StandardButton.Yes:
+            return
+        self.db.delete_video_code(note_id)
+        if self._shown_note_id == note_id:
+            self.video_view.clear_drawings()
+            self._shown_note_id = None
+        self.refresh_media_notes()
+        self.refresh_tree()
+        self.refresh_theme_combos()
+
+    # ---- suivi automatique d'objets
+    TRACK_COLORS = ["#FFEB3B", "#00E5FF", "#FF4081", "#76FF03", "#FF9100", "#E040FB"]
+
+    def start_tracking(self):
+        if self.current_doc_kind != "media" or self.current_doc_id is None:
+            QMessageBox.information(self, tr("Suivi automatique"), tr("Ouvrez d'abord une vidéo du projet."))
+            return
+        doc = self.db.get_document(self.current_doc_id)
+        if doc["kind"] != "video":
+            QMessageBox.information(self, tr("Suivi automatique"), tr("Le suivi automatique fonctionne sur une vidéo."))
+            return
+        if importlib.util.find_spec("cv2") is None:
+            QMessageBox.warning(self, tr("Suivi automatique"),
+                                tr("Le suivi automatique demande OpenCV (pip install opencv-contrib-python)."))
+            return
+        self.player.pause()
+        self.tabs.setCurrentIndex(TAB_MEDIA)
+        self.btn_draw.setChecked(False)
+        self.video_view.start_box_selection()
+        self.statusBar().showMessage(tr("🎯 Encadrez sur l'image l'objet ou la personne à suivre (cliquer-glisser)."),
+                                     15000)
+
+    def _on_track_box(self, box):
+        doc = self.db.get_document(self.current_doc_id)
+        start = self.player.position()
+        sel = self.timeline.selection
+        default_end = sel[1] if sel and sel[0] <= start < sel[1] else self.player.duration()
+        dlg = QDialog(self)
+        dlg.setWindowTitle(tr("Suivi automatique"))
+        form = QFormLayout(dlg)
+        label = QLineEdit(trf("Piste {0}", len(self._tracks) + 1))
+        method = QComboBox()
+        for k, v in video_track.TRACKERS.items():
+            method.addItem(v, k)
+        end = QDoubleSpinBox()
+        end.setDecimals(1)
+        end.setRange(start / 1000 + 0.1, max(self.player.duration() / 1000, start / 1000 + 0.1))
+        end.setValue(max(default_end, start + 100) / 1000)
+        end.setSuffix(" s")
+        form.addRow(tr("Nom de la piste :"), label)
+        form.addRow(tr("Méthode :"), method)
+        form.addRow(trf("Suivre de {0} jusqu'à :", mmss(start)), end)
+        form.addRow(QLabel(tr("<i>Le calcul se fait hors ligne, sur cet ordinateur. CSRT est plus précis, KCF plus "
+                              "rapide.</i>")))
+        box_btn = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        box_btn.accepted.connect(dlg.accept)
+        box_btn.rejected.connect(dlg.reject)
+        form.addRow(box_btn)
+        if dlg.exec() != QDialog.Accepted:
+            return
+        end_ms = int(end.value() * 1000)
+        info = (label.text().strip() or trf("Piste {0}", len(self._tracks) + 1), method.currentData(), start, end_ms)
+        prog = QProgressDialog(tr("Suivi en cours…"), tr("Arrêter"), 0, 100, self)
+        prog.setWindowModality(Qt.WindowModal)
+        prog.setMinimumDuration(0)
+        w = TrackWorker(doc["media_path"], start, box, end_ms, method.currentData())
+        self._track_worker = w
+        w.progress.connect(lambda i, n: (prog.setMaximum(n), prog.setValue(i)))
+        prog.canceled.connect(w.cancel)
+        w.error.connect(lambda e: (prog.close(), QMessageBox.warning(self, tr("Suivi automatique"), e)))
+        w.done.connect(lambda res, d=doc["id"]: (prog.close(), self._on_track_done(d, info, res)))
+        self.start_worker(w)
+
+    def _on_track_done(self, doc_id, info, result):
+        label, method, start, end_ms = info
+        pts = result["points"]
+        if len(pts) < 2:
+            QMessageBox.information(self, tr("Suivi automatique"), tr("Suivi arrêté avant la deuxième image : rien à "
+                                                                      "enregistrer."))
+            return
+        color = self.TRACK_COLORS[len(self.db.get_video_tracks(doc_id)) % len(self.TRACK_COLORS)]
+        track_id = self.db.add_video_track(doc_id, label, method, color, pts[0][0], max(pts[-1][0], pts[0][0] + 1),
+                                           result)
+        if self.current_doc_id == doc_id:
+            self.refresh_media_notes()
+            self._update_track_overlay(self.player.position())
+        s = video_track.summary(self.db.get_video_track(track_id)["data"])
+        msg = trf("Piste « {0} » enregistrée : objet retrouvé sur {1:.0f} % des images, distance {2:.0f} px, "
+                  "vitesse moyenne {3:.0f} px/s.", label, s["detection_pct"], s["distance_px"], s["vitesse_moy"])
+        if result.get("cancelled"):
+            msg += " " + tr("(suivi arrêté avant la fin)")
+        if s["detection_pct"] < 80:
+            msg += "\n\n" + tr("L'objet a souvent été perdu : essayez un cadre plus serré, la méthode CSRT, ou "
+                                 "relancez le suivi après le moment où il a été perdu.")
+            QMessageBox.information(self, tr("Suivi automatique"), msg)
+        self.statusBar().showMessage(msg.split("\n")[0], 10000)
+
+    def _update_track_overlay(self, pos):
+        overlay = []
+        for t in self._tracks:
+            if t["id"] in self._hidden_tracks:
+                continue
+            pts = t["data"]["points"]
+            cur = video_track.position_at(pts, pos)
+            if cur is None:
+                continue
+            trail = [[p[1], p[2]] for p in pts if p[5] and pos - 2000 <= p[0] <= pos]
+            overlay.append((t["color"] or "#FFEB3B", (cur[1], cur[2], cur[3], cur[4]), trail, t["label"]))
+        self.video_view.set_track_overlay(overlay)
+
+    def _track_menu(self, track_id, global_pos):
+        t = self.db.get_video_track(track_id)
+        if t is None:
+            return
+        menu = QMenu(self)
+        a_quant = menu.addAction(tr("📈 Envoyer vers les données quantitatives"))
+        a_csv = menu.addAction(tr("📤 Exporter la trajectoire (CSV)"))
+        a_hide = menu.addAction(tr("👁 Afficher la piste") if track_id in self._hidden_tracks
+                                else tr("🙈 Masquer la piste"))
+        a_ren = menu.addAction(tr("✏️ Renommer…"))
+        a_del = menu.addAction(tr("🗑️ Supprimer la piste"))
+        chosen = menu.exec(global_pos)
+        if chosen is a_quant:
+            self.track_to_quant(t)
+        elif chosen is a_csv:
+            self.export_track_csv(t)
+        elif chosen is a_hide:
+            self._hidden_tracks ^= {track_id}
+            self.refresh_media_notes()
+            self._update_track_overlay(self.player.position())
+        elif chosen is a_ren:
+            name, ok = QInputDialog.getText(self, tr("Renommer la piste"), tr("Nom de la piste :"), text=t["label"])
+            if ok and name.strip():
+                self.db.rename_video_track(track_id, name.strip())
+                self.refresh_media_notes()
+        elif chosen is a_del:
+            if QMessageBox.question(self, tr("Supprimer la piste"),
+                                    trf("Supprimer la piste « {0} » ?", t["label"])) == QMessageBox.StandardButton.Yes:
+                self.db.delete_video_track(track_id)
+                self.refresh_media_notes()
+                self._update_track_overlay(self.player.position())
+
+    def track_to_quant(self, t):
+        doc = self.db.get_document(t["doc_id"])
+        frame = video_track.trajectory_frame(t["data"])
+        ds = qd.Dataset(frame, name=trf("Trajectoire – {0} – {1}", t["label"], doc["name"]))
+        labels = {"temps_s": tr("Temps (s)"), "x_px": tr("Position horizontale (px)"),
+                  "y_px": tr("Position verticale (px)"), "vitesse_px_s": tr("Vitesse (px/s)"),
+                  "distance_px": tr("Distance cumulée (px)"), "detecte": tr("Objet détecté (1 = oui)")}
+        for key, lab in labels.items():
+            if tr(key) in frame.columns:
+                ds.var(tr(key)).update({"label": lab})
+        new_id = self.db.add_quant_dataset(ds.name, *ds.to_json())
+        self.quant_workspace.refresh_datasets(new_id)
+        self.quant_workspace.tabs.setCurrentIndex(0)
+        self.tabs.setCurrentWidget(self.quant_workspace)
+
+    def export_track_csv(self, t):
+        path, _ = QFileDialog.getSaveFileName(self, tr("Exporter la trajectoire"),
+                                              trf("{0}_trajectoire.csv", t["label"]), tr("CSV (*.csv)"))
+        if not path:
+            return
+        try:
+            video_track.trajectory_frame(t["data"], t["label"]).to_csv(path, index=False, encoding="utf-8-sig")
+        except OSError as exc:
+            QMessageBox.warning(self, tr("Exporter la trajectoire"), str(exc))
+            return
+        self.statusBar().showMessage(trf("Trajectoire exportée : {0}", path), 8000)
+
+    # ---- multi-caméras
+    def open_multicam(self):
+        from multicam_window import MultiCamDialog
+        if self.multicam is None:
+            self.multicam = MultiCamDialog(self.db, self)
+            self.multicam.finished.connect(lambda *_: setattr(self, "multicam", None))
+        self.player.pause()
+        self.multicam.show()
+        self.multicam.raise_()
+
+    def load_physio_strip(self):
+        """Affiche sous la ligne de temps les courbes de l'enregistrement physiologique lié au média ouvert."""
+        self.physio_strip.setVisible(False)
+        self.physio_strip_label.setVisible(False)
+        if self.current_doc_kind != "media" or self.current_doc_id is None:
+            return
+        doc_id = self.current_doc_id
+
+        def show(trace, offset_ms, name):
+            if self.current_doc_id != doc_id or self.current_doc_kind != "media":
+                return
+            if trace is None:
+                if name:
+                    self.physio_strip_label.setText(trf("💓 Courbes physiologiques indisponibles : {0}", name))
+                    self.physio_strip_label.setVisible(True)
+                return
+            series, dots = trace_series(trace)
+            self.physio_strip.set_data(trace["t"], series, (), dots, offset_ms, max(self.timeline.duration, 1))
+            self.physio_strip.set_view(self.timeline.v0, self.timeline.v1)
+            self.physio_strip.set_position(self.player.position())
+            self.physio_strip_label.setText(trf("<b>💓 {0}</b> (signal décalé de {1} s ; clic : aller à ce moment)",
+                                                name, f"{offset_ms / 1000:g}"))
+            self.physio_strip_label.setVisible(True)
+            self.physio_strip.setVisible(True)
+        self.physio_workspace.request_media_trace(doc_id, show)
+
+    def open_media_time(self, doc_id, ms):
+        """Ouvre un média dans l'onglet Multimédia à ce moment (sans lancer la lecture)."""
+        if self.current_doc_id == doc_id and self.current_doc_kind == "media":
+            self.tabs.setCurrentIndex(TAB_MEDIA)
+            self._seek_to(ms)
+        else:
+            self._pending_seek = (int(ms), None)
+            self.open_document(doc_id)
+        self.raise_()
+        self.activateWindow()
+
+    def export_timeline_csv(self):
+        if self.current_doc_kind != "media" or not (self._notes_cache or self._derived_cache):
+            QMessageBox.information(self, tr("Ligne de temps de codage"),
+                                    tr("Ouvrez un média qui contient des annotations."))
+            return
+        doc = self.db.get_document(self.current_doc_id)
+        base = os.path.splitext(doc["name"])[0]
+        path, _ = QFileDialog.getSaveFileName(self, tr("Exporter la ligne de temps"),
+                                              trf("{0}_ligne_de_temps.csv", base), tr("CSV (*.csv)"))
+        if not path:
+            return
+        cols = [tr("theme"), tr("debut_s"), tr("fin_s"), tr("duree_s"), tr("note"), tr("dessin"), tr("source")]
+        try:
+            with open(path, "w", newline="", encoding="utf-8-sig") as f:
+                wr = csv.writer(f)
+                wr.writerow(cols)
+                rows = [(r, 1 if r["drawing_data"] else 0, tr("annotation")) for r in self._notes_cache]
+                rows += [(r, 0, tr("verbatim")) for r in self._derived_cache]
+                rows.sort(key=lambda x: x[0]["timestamp"])
+                for r, drawn, source in rows:
+                    end = r["end_ms"]
+                    wr.writerow([r["name"], f"{r['timestamp'] / 1000:.3f}",
+                                 "" if end is None else f"{end / 1000:.3f}",
+                                 "0" if end is None else f"{(end - r['timestamp']) / 1000:.3f}",
+                                 r["note"] or "", drawn, source])
+        except OSError as exc:
+            QMessageBox.warning(self, tr("Exporter la ligne de temps"), str(exc))
+            return
+        self.statusBar().showMessage(trf("Ligne de temps exportée : {0}", path), 8000)
 
     def _seek_to(self, ts, row=None):
         self.player.pause()
@@ -915,7 +2059,10 @@ class MainWindow(QMainWindow):
         if status in loaded and self._pending_seek:
             ts, note_id = self._pending_seek
             self._pending_seek = None
-            self._seek_to(ts, self.db.get_video_code(note_id))
+            self._seek_to(ts, self.db.get_video_code(note_id) if note_id is not None else None)
+            if self._play_after_seek:
+                self._play_after_seek = False
+                self.player.play()
         if status in loaded:
             self.video_view.resize_video()
 
@@ -927,14 +2074,19 @@ class MainWindow(QMainWindow):
             return
         count = 0
         for d in self.db.get_documents():
-            content = d["content"] or ""
-            if content.startswith(("VIDEO_FILE:", "AUDIO_FILE:")):
+            if d["kind"] != "text":
                 continue
-            for para in content.split("\n"):
-                para = para.strip()
-                if para and word.lower() in para.lower() and not self.db.code_exists(d["id"], theme, para):
-                    self.db.add_code(d["id"], theme, para)
-                    count += 1
+            content = d["content"] or ""
+            offset = 0
+            for line in content.split("\n"):
+                para = line.strip()
+                if para and word.lower() in para.lower():
+                    a = offset + len(line) - len(line.lstrip())
+                    start, end = utf16_span(content, a, a + len(para))
+                    if not self.db.code_exists(d["id"], theme, para, start):
+                        self.db.add_code(d["id"], theme, para, start, end, "lexical")
+                        count += 1
+                offset += len(line) + 1
         QMessageBox.information(self, tr("Auto-codage"), trf("{0} paragraphe(s) codé(s) sous « {1} ».", count, theme))
         self.refresh_tree()
         self.refresh_theme_combos()
@@ -955,7 +2107,8 @@ class MainWindow(QMainWindow):
                 for r in ex["text"]:
                     out.append(trf("<li>« {0} »</li>", html.escape((r['segment'] or '').replace(chr(0x2029), ' '))))
                 for r in ex["media"]:
-                    out.append(trf("<li>▶️ [{0}] {1}</li>", mmss(r['timestamp']), html.escape(r['note'] or '')))
+                    out.append(trf("<li>▶️ [{0}] {1}</li>", time_span(r['timestamp'], r['end_ms']),
+                                   html.escape(r['note'] or '')))
                 out.append(tr("</ul>"))
         self.q_result.setHtml("".join(out))
 
@@ -988,7 +2141,7 @@ class MainWindow(QMainWindow):
         rows = self.db.get_bibliography()
         t.setRowCount(len(rows))
         for i, r in enumerate(rows):
-            vals = [r["doc_id"], r["citation_key"], r["authors"], r["year"], r["title"], r["journal"]]
+            vals = [r["id"], r["citation_key"], r["authors"], r["year"], r["title"], r["journal"], r["doi"]]
             for j, v in enumerate(vals):
                 item = QTableWidgetItem("" if v is None else str(v))
                 if j == 0:
@@ -999,17 +2152,136 @@ class MainWindow(QMainWindow):
         self.refresh_bib_preview()
 
     def _on_bib_changed(self, item):
-        fields = {1: "citation_key", 2: "authors", 3: "year", 4: "title", 5: "journal"}
+        fields = {1: "citation_key", 2: "authors", 3: "year", 4: "title", 5: "journal", 6: "doi"}
         if item.column() not in fields:
             return
-        doc_id = int(self.bib_table.item(item.row(), 0).text())
+        entry_id = int(self.bib_table.item(item.row(), 0).text())
         try:
-            self.db.update_bibliography_field(doc_id, fields[item.column()], item.text().strip())
+            self.db.update_bibliography_field(entry_id, fields[item.column()], item.text().strip())
         except sqlite3.IntegrityError:
             QMessageBox.warning(self, tr("Bibliographie"), tr("Cette clé de citation existe déjà."))
             self.refresh_bibliography()
             return
         self.refresh_bib_preview()
+
+    # ---- assistant IA externe (MCP)
+    def apply_mcp_config(self):
+        """Transmet au serveur local l'état MCP du projet (désactivé par défaut)."""
+        cfg = mcp_window.load_project_config(self.db)
+        if cfg["enabled"]:
+            self.api_worker.mcp = {"token": mcp_window.global_token(), "perms": cfg["perms"],
+                                   "excluded": cfg["excluded"]}
+        else:
+            self.api_worker.mcp = None
+        self.update_mcp_indicator()
+
+    def update_mcp_indicator(self):
+        if self.mcp_button is None:
+            self.mcp_button = QPushButton()
+            self.mcp_button.setFlat(True)
+            self.mcp_button.clicked.connect(
+                lambda: self.open_mcp_suggestions() if self.mcp_suggestions else self.open_mcp_settings())
+            self.statusBar().addPermanentWidget(self.mcp_button)
+        on = self.api_worker is not None and self.api_worker.mcp is not None
+        text = tr("🤖 Accès IA externe activé") if on else ""
+        if self.mcp_suggestions:
+            text = trf("🤖 {0} suggestion(s) à valider", len(self.mcp_suggestions))
+        self.mcp_button.setText(text)
+        self.mcp_button.setToolTip(tr("Un assistant IA externe peut lire les données autorisées de ce projet. "
+                                      "Cliquez pour les réglages."))
+        self.mcp_button.setVisible(bool(text))
+
+    def open_mcp_settings(self):
+        mcp_window.McpSettingsDialog(self).exec()
+
+    def open_mcp_suggestions(self):
+        dlg = mcp_window.SuggestionsDialog(self)
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.show()
+
+    def _on_mcp_access(self, tool, args, is_error):
+        mcp_window.append_log(self.db, {"at": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),
+                                        "tool": tool, "args": args, "error": is_error})
+        self.statusBar().showMessage(trf("🤖 L'assistant IA a utilisé : {0}", tool), 6000)
+
+    def _on_mcp_suggestion(self, s):
+        if self.db.get_document(s["doc_id"]) is None:
+            return
+        self.mcp_suggestions.append(s)
+        self.update_mcp_indicator()
+        self.statusBar().showMessage(trf("🤖 Nouvelle suggestion de codage : {0} → {1}", s["doc_name"], s["theme"]),
+                                     8000)
+
+    def apply_mcp_suggestion(self, s):
+        if self.db.get_document(s["doc_id"]) is None:
+            return False
+        segment = s["excerpt"]
+        if self.db.code_exists(s["doc_id"], s["theme"], segment, s["start"]):
+            return False
+        self.db.add_code(s["doc_id"], s["theme"], segment, s["start"], s["end"], origin="ai")
+        self.refresh_tree()
+        self.refresh_theme_combos()
+        if self.current_doc_id == s["doc_id"] and self.current_doc_kind == "text":
+            self.apply_highlights()
+        return True
+
+    def show_mcp_suggestion(self, s):
+        self.open_document(s["doc_id"])
+        self.tabs.setCurrentIndex(TAB_TEXT)
+        cur = self.editor.textCursor()
+        cur.setPosition(min(s["start"], len(self.editor.toPlainText())))
+        cur.setPosition(min(s["end"], len(self.editor.toPlainText())), QTextCursor.KeepAnchor)
+        self.editor.setTextCursor(cur)
+        self.editor.ensureCursorVisible()
+        self.raise_()
+
+    # ---- connecteur de navigateur
+    def open_connector(self):
+        dlg = connector_window.ConnectorDialog(self.api_worker, self)
+        dlg.setAttribute(Qt.WA_DeleteOnClose)
+        dlg.show()
+
+    def _on_web_capture(self, item):
+        """Article reçu de l'extension : référence (+ PDF importé comme document), puis complément Crossref."""
+        doc_id = None
+        if item.get("pdf_path"):
+            try:
+                pdf = fitz.open(item["pdf_path"])
+                try:
+                    text = "\n".join(p.get_text() for p in pdf)
+                finally:
+                    pdf.close()
+                doc_id = self.db.add_document(os.path.basename(item["pdf_path"]), text)
+            except (RuntimeError, ValueError, OSError) as exc:
+                item["pdf_error"] = str(exc)
+        entry_id = self.db.add_bibliography_entry(item["key"], item["title"], item["authors"], item["year"],
+                                                  item["journal"], item["doi"] or None, item["url"] or None, doc_id)
+        if item.get("abstract") and doc_id is None:     # sans PDF, le résumé est gardé dans un mémo
+            self.db.add_memo(trf("Résumé – {0}", item["title"][:80]),
+                             trf("{0}\n\n{1}", item["abstract"], item["url"] or item["doi"]))
+            self.refresh_memos()
+        if item["doi"]:
+            worker = CrossrefWorker(entry_id, item["doi"])
+            worker.found.connect(self._crossref_entry_found)
+            worker.failed.connect(lambda _id, msg: self.statusBar().showMessage(msg, 8000))
+            self.active_workers.append(worker)
+            worker.finished.connect(lambda w=worker: self._forget_worker(w))
+            worker.start()
+        self.refresh_bibliography()
+        if doc_id is not None:
+            self.refresh_tree()
+        msg = trf("🌐 Ajouté depuis le navigateur : {0}", item["title"] or item["doi"])
+        if doc_id is not None:
+            msg += " " + tr("(PDF importé)")
+        elif item.get("pdf_error"):
+            msg += " " + trf("(PDF non importé : {0})", item["pdf_error"])
+        self.statusBar().showMessage(msg, 12000)
+
+    def _crossref_entry_found(self, entry_id, fields):
+        if self.db.get_bibliography_entry(entry_id) is None:
+            return
+        self.db.update_bibliography_entry(entry_id, **{k: v for k, v in fields.items() if v})
+        self.refresh_bibliography()
 
     def refresh_bib_preview(self):
         style = self.bib_style.currentText()
@@ -1133,8 +2405,9 @@ class MainWindow(QMainWindow):
             if not m:                      # citation non exacte : rejetée
                 continue
             theme, seg = self._clean_theme(c["theme"]), m.group(0)
-            if theme and not self.db.code_exists(doc_id, theme, seg):
-                self.db.add_code(doc_id, theme, seg)
+            start, end = utf16_span(text, m.start(), m.end())
+            if theme and not self.db.code_exists(doc_id, theme, seg, start):
+                self.db.add_code(doc_id, theme, seg, start, end, "ai")
                 added += 1
         self._chat_append("🤖", trf("Auto-codage terminé : {0} code(s) ajouté(s) ({1} rejeté(s) ou déjà présents).", added, len(codes) - added))
         self.refresh_tree()
@@ -1145,21 +2418,21 @@ class MainWindow(QMainWindow):
     # ================================================================== transcription
     def generate_verbatim(self, doc_id):
         doc = self.db.get_document(doc_id)
-        if not doc or not (doc["content"] or "").startswith(("VIDEO_FILE:", "AUDIO_FILE:")):
+        if not doc or doc["kind"] not in ("video", "audio"):
             return
-        path = doc["content"].split(":", 1)[1]
+        path = doc["media_path"]
         if not os.path.exists(path):
             QMessageBox.warning(self, tr("Verbatim"), trf("Fichier introuvable :\n{0}", path))
             return
         w = TranscribeWorker(path, doc_id)
         w.status.connect(lambda m: self.statusBar().showMessage(m))
         w.error.connect(lambda e: QMessageBox.warning(self, tr("Transcription"), e))
-        w.done.connect(lambda i, txt, ai, n=doc["name"]: self._on_transcription_done(n, txt, ai))
+        w.done.connect(lambda i, txt, ai, segs, n=doc["name"]: self._on_transcription_done(i, n, txt, ai, segs))
         self.statusBar().showMessage(tr("Transcription lancée en arrière-plan…"))
         self.start_worker(w)
 
-    def _on_transcription_done(self, media_name, text, used_ai):
-        new_id = self.db.add_document(trf("Verbatim – {0}", media_name), text)
+    def _on_transcription_done(self, media_id, media_name, text, used_ai, segments=()):
+        new_id = self.db.add_transcript(media_id, trf("Verbatim – {0}", media_name), text, segments)
         self.refresh_tree()
         note = tr("avec identification des locuteurs") if used_ai else tr("transcription brute Whisper")
         self.statusBar().showMessage(trf("Verbatim créé ({0}).", note), 8000)
@@ -1172,6 +2445,7 @@ class MainWindow(QMainWindow):
         theme.save_theme(name)
         theme.apply_theme(QApplication.instance(), name)
         self.quant_workspace.refresh_outputs()
+        self.tabs.restyle()
         self.memo_editor.setStyleSheet(f"QTextEdit {{ background-color: {theme.color('memo_bg')}; "
                                        f"color: {theme.color('memo_text')}; }}")
         self.update()
@@ -1202,10 +2476,14 @@ class MainWindow(QMainWindow):
             QApplication.instance().quit()
 
     def closeEvent(self, event):
+        QApplication.instance().removeEventFilter(self)
         self.quant_workspace.flush()
         self.learning.auto_timer.stop()
         self.learning.highlighter.clear()
         self.player.stop()
+        self.multimodal_workspace.stop()
+        for ws in (self.eeg_workspace, self.eye_workspace, self.physio_workspace, self.multimodal_workspace):
+            ws.wait_idle(5000)
         if self.api_worker is not None:
             self.api_worker.stop()
             self.api_worker.wait(2000)

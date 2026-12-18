@@ -16,3 +16,6 @@ openpyxl
 mne
 scikit-learn
 factor_analyzer
+opencv-contrib-python
+imageio-ffmpeg
+neurokit2

@@ -35,7 +35,11 @@ Double-cliquez sur **« Entretien 01 – Camille »** dans l'Explorateur de proj
 cible: bouton_coder
 vérifier: codes_nouveaux 1
 
-Dans le texte, **sélectionnez** à la souris le passage où Camille parle de la méditation, puis cliquez sur **« Coder la sélection »** (ou **Ctrl+K**).
+Dans le texte, **sélectionnez** à la souris le passage où Camille parle de la méditation, puis cliquez sur **« Coder la sélection »** (ou **Ctrl+K**, ou **clic droit › 🏷️ Coder la sélection…**).
+
+Le **clic droit** sur une sélection propose aussi vos **thèmes récents** (un clic suffit pour recoder avec le même thème) et la liste de tous vos thèmes. Un clic droit sur un passage déjà codé permet de **retirer ce codage**.
+
+Au clavier : **Ctrl+1**, **Ctrl+2**… codent la sélection avec le 1er, 2e… thème récent (dans l'ordre du clic droit), et **Ctrl+Z** annule le dernier codage.
 
 Nommez le code : `Stratégies d'adaptation/Méditation`
 
@@ -64,6 +68,19 @@ cible: arbre
 Vos thèmes sont regroupés dans l'Explorateur. **Double-cliquez** sur un thème pour voir tous les extraits qui lui sont associés. Vous pouvez **glisser-déposer** un thème sur un autre pour le transformer en sous-thème.
 
 Si un code vous semble mal choisi, demandez au tuteur : « Mon code est-il trop large ? »
+
+## Étape : Donner une couleur à un thème
+cible: arbre
+vérifier: theme_colore
+
+Faites un **clic droit** sur un thème de l'Explorateur, puis **🎨 Couleur du thème…** et choisissez une couleur. Les passages codés avec ce thème prennent sa couleur dans le texte, ses sous-thèmes aussi (sauf s'ils ont la leur), et elle se retrouve sur la ligne de temps des vidéos.
+
+- Un passage codé avec **plusieurs thèmes** prend une couleur mêlée et est **souligné en pointillés** ; laissez la souris dessus pour voir la liste des thèmes.
+- Sur la racine **🔖 Thèmes**, **🎨 Colorer automatiquement les thèmes sans couleur** donne une couleur différente à chaque grand thème.
+
+:::avancé
+Choisissez les couleurs avec une intention : une famille de teintes par grande dimension de votre cadre d'analyse, par exemple, rend visibles d'un coup d'œil la densité et l'alternance des thèmes dans un entretien.
+:::
 
 ## Interpréter
 

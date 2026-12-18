@@ -22,7 +22,7 @@ from quant_stats import (PALETTE, POSTHOCS, AnalysisError, Result, _size, ap, fi
 
 __all__ = ["POSTHOCS"]
 
-SS_NOTE = tr("Sommes des carrés de type III (comme SPSS) ; codage des facteurs par contrastes de somme.")
+SS_NOTE = tr("Sommes des carrés de type III ; codage des facteurs par contrastes de somme.")
 
 
 # ====================================================================== aides communes
@@ -52,7 +52,7 @@ def _eta_p(ss, sse):
 
 
 def _sum_coding(levels):
-    """Matrice de contrastes de somme (k × (k-1)) : comme SPSS pour les sommes de carrés de type III."""
+    """Matrice de contrastes de somme (k × (k-1)), utilisée pour les sommes de carrés de type III."""
     k = len(levels)
     m = np.zeros((k, k - 1))
     for i in range(k - 1):
@@ -110,7 +110,7 @@ def _resid_sscp(D, Y):
 
 
 def multivariate_tests(H, E, df_h, df_e):
-    """Pillai, Wilks, Hotelling-Lawley, Roy avec les approximations F de SPSS. Retourne une liste de dicts."""
+    """Pillai, Wilks, Hotelling-Lawley, Roy avec leurs approximations F usuelles. Retourne une liste de dicts."""
     p = H.shape[0]
     try:
         lam = np.real(linalg.eigvals(linalg.solve(E, H)))
@@ -410,7 +410,7 @@ def glm_univariate(ds, df, dependent, factors=(), covariates=(), descriptives_=T
     ph_results = []
     if posthocs and factors:
         if covariates:
-            r.text(tr("Les tests post hoc ne sont pas disponibles avec des covariables (comme dans SPSS) : comparez les moyennes marginales estimées."))
+            r.text(tr("Les tests post hoc ne sont pas disponibles avec des covariables : comparez les moyennes marginales estimées."))
         else:
             for i, f in enumerate(factors):
                 if len(levels[i]) < 3:
@@ -575,7 +575,7 @@ def _interp_glm(r, ds, dependent, factors, covariates, levels, data, fit, lev, e
 
 # ====================================================================== mesures répétées (et plan mixte)
 def _orth_contrasts(k):
-    """Contrastes orthonormés (k × (k-1)), polynomiaux comme les contrastes par défaut de SPSS."""
+    """Contrastes orthonormés (k × (k-1)), polynomiaux (linéaire, quadratique…)."""
     x = np.arange(k, dtype=float)
     V = np.vander(x - x.mean(), k, increasing=True)
     Q, _ = np.linalg.qr(V)
@@ -2141,7 +2141,7 @@ def mixed_model(ds, df, dependent, subject, factors=(), covariates=(), random_sl
         tests[nice(base)] = (w, d, pv)
         t_rows.append([nice(base), fint(d), fmt(w, 3), fmt(w / d, 3), fp(pv)])
     r.table(tr("Tests de type III des effets fixes"), [tr("Source"), tr("ddl"), tr("Khi-carré de Wald"), tr("F (= χ²/ddl)"), tr("Sig.")], t_rows,
-            [trf("Variable dépendante : {0}.", ds.label(dependent)), tr("Tests de Wald (asymptotiques) ; SPSS utilise un F avec ddl de Satterthwaite, très proche quand le nombre de sujets est suffisant.")])
+            [trf("Variable dépendante : {0}.", ds.label(dependent)), tr("Tests de Wald (asymptotiques) ; un test F avec ddl de Satterthwaite donne des résultats très proches quand le nombre de sujets est suffisant.")])
     z = stats.norm.ppf(0.975)
     est_rows, fixed = [], []
     covT = resT.cov_params().iloc[:k_fe, :k_fe].values

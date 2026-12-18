@@ -28,7 +28,7 @@ Les échelles de Likert sont ordinales item par item ; un score composite (somme
 cible: quant_onglet:variables
 vérifier: onglet_quant variables
 
-Dans **Données quantitatives**, ouvrez le sous-onglet **🧾 Affichage des variables**. Chaque ligne décrit une variable : nom, type, libellé, **valeurs** (étiquettes), **manquant** et **mesure**.
+Dans l'espace **📈 Quantitatif**, ouvrez le sous-onglet **🧾 Affichage des variables**. Chaque ligne décrit une variable : nom, type, libellé, **valeurs** (étiquettes), **manquant** et **mesure**.
 
 ## Étape : Ajouter une étiquette de valeur
 cible: quant_variables
@@ -73,7 +73,7 @@ Préparer les données représente souvent la plus grande partie du travail : v�
 ### Pourquoi déclarer 999 comme valeur manquante ?
 - [ ] Pour l'afficher en gras
 - [x] Pour qu'elle ne soit pas incluse dans les calculs (ex. la moyenne d'âge)
-- [ ] Parce que SPSS l'interdit
+- [ ] Parce que le logiciel l'interdit
 > Une valeur manquante non déclarée fausse toutes les statistiques.
 
 ### Que signifie une valeur négative de diff_stress ?

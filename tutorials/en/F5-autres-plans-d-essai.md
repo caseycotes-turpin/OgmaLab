@@ -26,7 +26,7 @@ Design effect of a cluster trial: 1 + (m − 1) × ICC. With clusters of 25 and 
 target: quant_menus
 check: result "Clinical trials – Non-inferiority / equivalence" isi_wk12
 
-Keep the **SLEEP trial** dataset. Suppose we only want to show that the app is not worse than the advice. Menu **Analysis › Clinical trials › Non-inferiority / equivalence…**
+Keep the **SLEEP trial** dataset. Suppose we only want to show that the app is not worse than the advice. Menu **Analyze › Clinical trials › Non-inferiority / equivalence…**
 
 - Outcome: **isi_wk12**; arm: **arm**; hypothesis: **Non-inferiority**; type: **Mean**
 - Control arm: **1**; tested arm: **2**; margin: **2**
@@ -38,7 +38,7 @@ Where is the interval compared with the margin (dashed line)?
 target: quant_jeu
 check: result "Clinical trials – 2×2 crossover trial" pain_p1
 
-Choose the dataset **Crossover trial – pain (practice, fictional)**. Menu **Analysis › Clinical trials › 2×2 crossover trial…**
+Choose the dataset **Crossover trial – pain (practice, fictional)**. Menu **Analyze › Clinical trials › 2×2 crossover trial…**
 
 - Sequence: **sequence**; period 1: **pain_p1**; period 2: **pain_p2**
 - Value of the “A then B” sequence: **1**; treatment A: **Analgesic**; treatment B: **Placebo**; **OK**.
@@ -47,7 +47,7 @@ Choose the dataset **Crossover trial – pain (practice, fictional)**. Menu **An
 target: quant_jeu
 check: result "Clinical trials – Cluster randomized trial" school
 
-Choose the dataset **Cluster trial – schools (practice, fictional)**. Menu **Analysis › Clinical trials › Cluster randomized trial…**
+Choose the dataset **Cluster trial – schools (practice, fictional)**. Menu **Analyze › Clinical trials › Cluster randomized trial…**
 
 - Outcome: **wellbeing**; arm: **arm**; cluster: **school**; **OK**.
 

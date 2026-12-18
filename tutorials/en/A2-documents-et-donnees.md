@@ -12,7 +12,7 @@ duration: 7 min
 |---|---|---|
 | Texts | .docx, .pdf, .txt | File › Import documents (Ctrl+I) |
 | Media | .mp4, .avi, .mov, .mp3, .wav, .m4a, .aac | same |
-| Numeric data | .csv, .xlsx, .sav (SPSS) | Quantitative data tab › Import |
+| Numeric data | .csv, .xlsx, .sav (SPSS) | 📈 Quantitative workspace › Import |
 
 :::beginner
 A **document** is a text that you will read and code (for example the transcript of an interview). A **dataset** is a table: one row per participant, one column per variable (age, score…).
@@ -34,7 +34,7 @@ AI processing (Ollama) happens **locally**: no data leaves the computer, which i
 target: arbre
 check: document_open
 
-In the **Project explorer**, double-click **“Interview 01 – Camille”**. The text appears in the **Text** tab.
+In the **Project explorer**, double-click **“Interview 01 – Camille”**. The text appears in the **Text** sub-tab of the **🗂 Qualitative** workspace.
 
 ## Step: Import your own documents
 target: bouton_importer
@@ -47,7 +47,7 @@ No need to do it now: the practice documents are already there.
 target: tab:Quantitative
 check: dataset_loaded
 
-Open the **📈 Quantitative data** tab. The “Student stress survey” dataset contains 150 participants: programme followed (control, meditation, sport), stress before and after, sleep, social support, satisfaction.
+In the left bar, open the **📈 Quantitative** workspace. The “Student stress survey” dataset contains 150 participants: programme followed (control, meditation, sport), stress before and after, sleep, social support, satisfaction.
 
 ## Step: Import a data file
 target: quant_jeu

@@ -35,7 +35,11 @@ Double-click **“Interview 01 – Camille”** in the Project explorer, then re
 target: bouton_coder
 check: new_codes 1
 
-In the text, **select** with the mouse the passage where Camille talks about meditation, then click **“Code selection”** (or **Ctrl+K**).
+In the text, **select** with the mouse the passage where Camille talks about meditation, then click **“Code selection”** (or **Ctrl+K**, or **right-click › 🏷️ Code selection…**).
+
+**Right-clicking** a selection also offers your **recent themes** (one click to code again with the same theme) and the list of all your themes. Right-clicking a passage that is already coded lets you **remove that coding**.
+
+With the keyboard: **Ctrl+1**, **Ctrl+2**… code the selection with the 1st, 2nd… recent theme (in the right-click order), and **Ctrl+Z** undoes the last coding.
 
 Name the code: `Coping strategies/Meditation`
 
@@ -64,6 +68,19 @@ target: arbre
 Your themes are grouped in the Explorer. **Double-click** a theme to see all the excerpts linked to it. You can **drag and drop** a theme onto another one to turn it into a sub-theme.
 
 If a code seems poorly chosen, ask the tutor: “Is my code too broad?”
+
+## Step: Give a theme a color
+target: arbre
+check: theme_colored
+
+**Right-click** a theme in the Explorer, then **🎨 Theme color…** and pick a color. The passages coded with this theme take its color in the text, so do its sub-themes (unless they have their own), and it is used on the video timeline too.
+
+- A passage coded with **several themes** gets a blended color and a **dotted underline**; hover over it to see the list of themes.
+- On the **🔖 Themes** root, **🎨 Color the themes without a color automatically** gives each main theme a different color.
+
+:::advanced
+Choose colors on purpose: one family of hues per main dimension of your analytical framework, for example, shows the density and alternation of themes in an interview at a glance.
+:::
 
 ## Interpret
 

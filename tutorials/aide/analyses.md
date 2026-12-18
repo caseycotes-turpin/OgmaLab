@@ -267,7 +267,7 @@ Comparez les paires de mesures avec Wilcoxon (ou McNemar) en corrigeant le seuil
 ### Conditions d'application
 - Normalité des résidus et homogénéité des variances (**Levene**).
 - ANCOVA : relation linéaire entre covariable et variable dépendante, et **pentes homogènes** (l'interaction facteur × covariable ne doit pas être significative ; le tableau est fourni automatiquement).
-- Les sommes des carrés sont de **type III** (comme SPSS) : chaque effet est testé en contrôlant tous les autres.
+- Les sommes des carrés sont de **type III** : chaque effet est testé en contrôlant tous les autres.
 
 ### Lecture
 Commencez par l'**interaction** : si elle est significative, l'effet d'un facteur dépend de l'autre, et le tracé de profil montre comment. Avec des covariables, lisez les **moyennes marginales estimées** (ajustées), pas les moyennes brutes.

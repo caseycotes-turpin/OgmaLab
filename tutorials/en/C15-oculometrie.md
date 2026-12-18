@@ -24,7 +24,7 @@ The file is in the generic CSV format (`time`, `x`, `y`, `pupil`, `trial`, `cond
 target: tab:Eye tracking
 check: eye_loaded
 
-Click the **👁 Eye tracking** tab and choose **Advertisements (practice, fictional)** in the “Recording” list. Browse the trials with the “Trial” list: the fixations are shown on the advert, numbered in order.
+In the left bar, click **🧬 Biosignals**, then the **👁 Eye tracking** sub-tab, and choose **Advertisements (practice, fictional)** in the “Recording” list. Browse the trials with the “Trial” list: the fixations are shown on the advert, numbered in order.
 
 ## Step: Check the quality
 target: oculo_menus

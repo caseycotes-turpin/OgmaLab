@@ -1,0 +1,25 @@
+:root { color-scheme: light dark; --accent: #1f6f78; --warn: #b3261e; --muted: #6b6b6b; }
+body { width: 380px; margin: 0; padding: 12px 14px; font: 13px/1.4 "Segoe UI", system-ui, sans-serif; }
+header { display: flex; gap: 10px; align-items: center; margin-bottom: 10px; }
+header img { width: 32px; height: 32px; }
+.brand { font-weight: 600; font-size: 15px; }
+.muted { color: var(--muted); font-size: 12px; }
+label { display: block; margin: 8px 0 2px; font-weight: 600; font-size: 12px; }
+label.check { font-weight: normal; display: flex; gap: 6px; align-items: center; margin-top: 10px; }
+input, textarea { box-sizing: border-box; width: 100%; padding: 5px 6px; font: inherit; border: 1px solid #9aa;
+  border-radius: 5px; background: transparent; color: inherit; }
+textarea { resize: vertical; }
+.row { display: flex; gap: 8px; }
+.row > div { width: 80px; }
+.row > .grow { flex: 1; width: auto; }
+button { margin-top: 10px; padding: 6px 12px; font: inherit; border-radius: 6px; border: 1px solid #9aa;
+  background: transparent; color: inherit; cursor: pointer; }
+button.primary { width: 100%; background: var(--accent); border-color: var(--accent); color: white; font-weight: 600; }
+button:disabled { opacity: 0.6; cursor: default; }
+#code { font-size: 22px; letter-spacing: 6px; text-align: center; margin-top: 6px; }
+.warn { color: var(--warn); }
+.ok { color: #1b7f3b; }
+.note { background: rgba(255, 200, 87, 0.25); padding: 6px 8px; border-radius: 6px; }
+footer { margin-top: 10px; text-align: right; font-size: 11px; }
+footer a { color: var(--muted); }
+label.check input { width: auto; margin: 0; }

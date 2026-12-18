@@ -239,30 +239,33 @@ def load_help(folder=None):
 CHECK_HINTS = {
     "document_ouvert": tr("Ouvrez un document en double-cliquant dessus dans l'Explorateur de projet."),
     "documents_min": tr("Importez des documents (Fichier › Importer des documents…)."),
-    "codes_nouveaux": tr("Sélectionnez un passage dans l'onglet Texte puis cliquez sur « Coder la sélection » (Ctrl+K)."),
+    "theme_colore": tr("Clic droit sur un thème dans l'Explorateur de projet › « 🎨 Couleur du thème… », puis choisissez une couleur."),
+    "codes_nouveaux": tr("Sélectionnez un passage dans le sous-onglet Texte (espace 🗂 Qualitatif) puis cliquez sur « Coder la sélection » (Ctrl+K)."),
     "memos_nouveaux": tr("Dans le Journal (Mémos), cliquez sur « Nouveau », écrivez un titre et un texte, puis « Sauver »."),
-    "onglet": tr("Cliquez sur l'onglet indiqué en haut de la fenêtre."),
-    "onglet_quant": tr("Dans « Données quantitatives », cliquez sur le sous-onglet indiqué."),
-    "jeu_charge": tr("Choisissez ou importez un jeu de données dans l'onglet « Données quantitatives »."),
+    "onglet": tr("Cliquez sur l'espace de travail indiqué dans la barre de gauche, puis, s'il y en a, sur le sous-onglet indiqué en haut."),
+    "onglet_quant": tr("Dans l'espace « 📈 Quantitatif », cliquez sur le sous-onglet indiqué."),
+    "jeu_charge": tr("Choisissez ou importez un jeu de données dans l'espace « 📈 Quantitatif »."),
     "variable_existe": tr("Créez la variable demandée (Transformer › Calculer la variable…)."),
     "etiquette": tr("Dans « Affichage des variables », colonne « Valeurs », ajoutez l'étiquette demandée (ex. 3=Neutre)."),
     "resultat": tr("Lancez l'analyse demandée depuis le menu Analyse ou Graphiques, avec les variables indiquées."),
     "filtre_actif": tr("Utilisez Données › Sélectionner des observations…"),
     "valeurs_distinctes": tr("Repérez les variantes d'écriture avec Analyse › Fréquences, puis corrigez-les (Transformer › Recoder…)."),
     "media_ouvert": tr("Double-cliquez sur le témoignage audio dans l'Explorateur de projet."),
+    "intervalle_media": tr("Glissez sur la ligne de temps pour sélectionner un passage, puis cliquez sur « 🔖 Annoter »."),
     "document_nom": tr("Le document attendu n'existe pas encore dans le projet."),
     "references_min": tr("Importez un PDF d'article (avec DOI) pour créer une référence."),
-    "references_completes": tr("Dans l'onglet Bibliographie, double-cliquez sur la case vide (année ou auteurs) et complétez-la."),
+    "references_completes": tr("Dans l'espace « 📚 Bibliographie », double-cliquez sur la case vide (année ou auteurs) et complétez-la."),
     "style_biblio": tr("Choisissez le style demandé dans la liste « Style » sous le tableau."),
-    "eeg_charge": tr("Ouvrez l'onglet « 🧠 EEG » et choisissez l'enregistrement dans la liste (attendez la fin du chargement)."),
-    "eeg_etape": tr("Ajoutez l'étape demandée avec le menu Prétraitement de l'onglet « 🧠 EEG »."),
-    "oculo_charge": tr("Ouvrez l'onglet « 👁 Oculométrie » et choisissez l'enregistrement dans la liste (attendez la fin du chargement)."),
+    "eeg_charge": tr("Ouvrez l'espace « 🧬 Biosignaux » (barre de gauche), sous-onglet « 🧠 EEG », et choisissez l'enregistrement dans la liste (attendez la fin du chargement)."),
+    "eeg_etape": tr("Ajoutez l'étape demandée avec le menu Prétraitement du sous-onglet « 🧠 EEG » (espace « 🧬 Biosignaux »)."),
+    "oculo_charge": tr("Ouvrez l'espace « 🧬 Biosignaux » (barre de gauche), sous-onglet « 👁 Oculométrie », et choisissez l'enregistrement dans la liste (attendez la fin du chargement)."),
     "oculo_zone": tr("Cochez « ✏️ Dessiner une zone », tracez un rectangle sur l'image puis donnez-lui le nom demandé."),
+    "physio_charge": tr("Ouvrez l'espace « 🧬 Biosignaux » (barre de gauche), sous-onglet « 💓 Signaux physiologiques », et choisissez l'enregistrement dans la liste (attendez la fin du traitement)."),
     "interpretation_ouverte": tr("Dans « 📊 Résultats », cliquez sur « 🔎 Interpréter ce résultat » sous le résultat."),
     "aide_ouverte": tr("Dans la boîte d'analyse, cliquez sur « ❓ Quand utiliser ce test ? »."),
     "theme_existe": tr("Créez le thème demandé en codant un passage avec ce nom."),
-    "jeu_actif": tr("Choisissez le jeu de données indiqué dans la liste « Jeu de données » de l'onglet « 📈 Données quantitatives »."),
-    "rando_essai": tr("Dans l'onglet « 🎲 Randomisation », cliquez sur « ➕ Nouvel essai… » et remplissez le plan."),
+    "jeu_actif": tr("Choisissez le jeu de données indiqué dans la liste « Jeu de données » de l'espace « 📈 Quantitatif »."),
+    "rando_essai": tr("Dans l'espace « 🎲 Essais » (barre de gauche), cliquez sur « ➕ Nouvel essai… » et remplissez le plan."),
     "rando_participants": tr("Cliquez sur « 🎲 Randomiser un participant… » autant de fois que demandé."),
     "rando_levee": tr("Cliquez sur « 🔓 Levée d'aveugle… », choisissez un participant et écrivez un motif."),
 }
@@ -310,11 +313,14 @@ class StepChecker:
             if kind == "codes_nouveaux":
                 n = db.count_codes() - self.baseline.get("codes", 0)
                 return n >= int(args[0]), trf("{0} sur {1} codage(s) réalisé(s) dans cette étape.", max(n, 0), args[0])
+            if kind == "theme_colore":
+                n = len(db.get_theme_colors())
+                return n >= 1, trf("{0} thème(s) avec une couleur.", n)
             if kind == "memos_nouveaux":
                 n = db.count_memos() - self.baseline.get("memos", 0)
                 return n >= int(args[0]), trf("{0} sur {1} mémo(s) enregistré(s) dans cette étape.", max(n, 0), args[0])
             if kind == "onglet":
-                cur = w.tabs.tabText(w.tabs.currentIndex())
+                cur = w.current_tab_text() if hasattr(w, "current_tab_text") else w.tabs.tabText(w.tabs.currentIndex())
                 return " ".join(args).lower() in cur.lower(), ""
             if kind == "onglet_quant":
                 cur = ws.tabs.tabText(ws.tabs.currentIndex())
@@ -339,6 +345,10 @@ class StepChecker:
                 return n == int(args[1]), trf("{0} compte actuellement {1} valeurs différentes (attendu : {2}).", args[0], n, args[1])
             if kind == "media_ouvert":
                 return w.current_doc_id is not None and w.current_doc_kind == "media", ""
+            if kind == "intervalle_media":
+                n = sum(1 for d in db.get_documents() if d["kind"] != "text"
+                        for r in db.get_video_codes(d["id"]) if r["end_ms"] is not None)
+                return n >= (int(args[0]) if args else 1), ""
             if kind == "document_nom":
                 key = " ".join(args).lower()
                 return any(key in (d["name"] or "").lower() for d in db.get_documents()), ""
@@ -366,6 +376,9 @@ class StepChecker:
             if kind == "oculo_charge":
                 eye = getattr(w, "eye_workspace", None)
                 return eye is not None and eye.rec is not None, ""
+            if kind == "physio_charge":
+                phys = getattr(w, "physio_workspace", None)
+                return phys is not None and phys.rec is not None and phys.trace is not None, ""
             if kind == "oculo_zone":
                 eye = getattr(w, "eye_workspace", None)
                 name = " ".join(args).lower()
@@ -380,7 +393,7 @@ class StepChecker:
             if kind in ("rando_essai", "rando_participants", "rando_levee"):
                 rct = getattr(w, "rct_workspace", None)
                 if rct is None or rct.settings is None:
-                    return False, tr("Aucun essai sélectionné dans l'onglet « 🎲 Randomisation ».")
+                    return False, tr("Aucun essai sélectionné dans l'espace « 🎲 Essais ».")
                 if kind == "rando_essai":
                     need_strata = bool(args) and args[0].lower() in ("strates", "strata")
                     ok = not need_strata or bool(rct.settings.get("strata"))
@@ -429,6 +442,7 @@ CHOOSER = {
                           (tr("Regrouper des participants en profils ou distinguer des groupes"), "classify"),
                           (tr("Analyser un enregistrement EEG"), "eeg"),
                           (tr("Analyser des données d'oculométrie (eye-tracking)"), "eye"),
+                          (tr("Analyser des signaux physiologiques (conductance de la peau, cœur, respiration)"), "physio"),
                           (tr("Planifier, randomiser ou analyser un essai clinique randomisé"), "rct")]},
     "rct": {"q": tr("Où en est votre essai ?"),
             "help": tr("Un essai randomisé se planifie (taille d'échantillon, randomisation) avant d'être analysé selon le plan prévu au protocole."),
@@ -452,14 +466,20 @@ CHOOSER = {
                                (tr("Des groupes entiers (écoles, cliniques) sont randomisés"), "R_rct_cluster"),
                                (tr("Je veux montrer qu'un traitement n'est pas moins bon (ou équivalent)"), "R_rct_ni")]},
     "eye": {"q": tr("Que voulez-vous savoir sur le regard ?"),
-            "help": tr("Importez l'enregistrement dans l'onglet Oculométrie, renseignez la géométrie de l'écran et ajoutez l'image du stimulus."),
+            "help": tr("Importez l'enregistrement dans Biosignaux › Oculométrie, renseignez la géométrie de l'écran et ajoutez l'image du stimulus."),
             "options": [(tr("Combien de temps et à quel moment une partie de l'image est regardée"), "R_aoi"),
                         (tr("Où le regard se concentre (vue d'ensemble)"), "R_heat"),
                         (tr("Dans quel ordre le regard parcourt l'image"), "R_scan"),
                         (tr("L'effort mental ou l'éveil (taille de la pupille)"), "R_pupil"),
                         (tr("Contrôler la qualité et décrire fixations et saccades"), "R_fix")]},
+    "physio": {"q": tr("Que voulez-vous savoir à partir des signaux physiologiques ?"),
+               "help": tr("Importez l'enregistrement dans Biosignaux › Signaux physiologiques et vérifiez les canaux (Réglages › Signaux et détection)."),
+               "options": [(tr("Contrôler la qualité et décrire le niveau d'éveil sur toute la séance"), "R_phys_ov"),
+                           (tr("La réaction à des stimuli ou à des moments précis (images, sons, scènes codées)"), "R_phys_ev"),
+                           (tr("Comparer des phases (repos, tâche, récupération) ou suivre l'évolution dans le temps"), "R_phys_per"),
+                           (tr("La variabilité de la fréquence cardiaque (stress, récupération)"), "R_phys_hrv")]},
     "eeg": {"q": tr("Que voulez-vous étudier dans le signal EEG ?"),
-            "help": tr("Nettoyez d'abord le signal (onglet EEG › Prétraitement : filtre, canaux défectueux, ICA)."),
+            "help": tr("Nettoyez d'abord le signal (Biosignaux › EEG › Prétraitement : filtre, canaux défectueux, ICA)."),
             "options": [(tr("La réponse moyenne à un événement (P300, N400…)"), "R_erp"),
                         (tr("Les rythmes cérébraux (alpha, thêta…) sur tout l'enregistrement"), "R_band"),
                         (tr("L'évolution des rythmes juste après un événement"), "R_tfr"),
@@ -619,6 +639,14 @@ CHOOSER = {
                       "why": tr("Le modèle mixte tient compte de la ressemblance des membres d'une grappe (CCI).")},
     "R_rct_ni": {"test": tr("Non-infériorité / équivalence"), "action": "rctm:noninferiority",
                  "why": tr("On compare l'intervalle de confiance de la différence à une marge fixée à l'avance.")},
+    "R_phys_ov": {"test": tr("Vue d'ensemble et qualité du signal"), "action": "physio:do_overview",
+                  "why": tr("Niveau tonique, nombre de réponses électrodermales, fréquence cardiaque et respiration : regardez la figure pour repérer les artefacts avant toute autre analyse.")},
+    "R_phys_ev": {"test": tr("Réponses aux événements"), "action": "physio:dlg_events",
+                  "why": tr("Pour chaque événement : réponse électrodermale dans la fenêtre de latence (1 à 4 s), variation de la fréquence cardiaque et de la respiration ; comparez ensuite les conditions par participant.")},
+    "R_phys_per": {"test": tr("Mesures par période"), "action": "physio:dlg_periods",
+                   "why": tr("Moyennes par phase ou par fenêtre : niveau tonique, réponses par minute, fréquence cardiaque, RMSSD et respiration.")},
+    "R_phys_hrv": {"test": tr("Variabilité cardiaque (VFC)"), "action": "physio:dlg_hrv",
+                   "why": tr("RMSSD, SDNN, puissances LF et HF sur une période d'au moins 2 minutes (5 minutes de préférence), avec un ECG de préférence.")},
     "R_aoi": {"test": tr("Zones d'intérêt (AOI)"), "action": "eye:dlg_aoi",
               "why": tr("Délai avant la première fixation, temps total et nombre de fixations par zone. Définissez les zones avant de voir les données et gardez une marge d'environ 1° autour des objets.")},
     "R_heat": {"test": tr("Carte de chaleur"), "action": "eye:dlg_heatmap",
@@ -672,14 +700,14 @@ def _lang_suffix():
 
 
 # Noms anglais des types de vérification (les leçons anglaises peuvent les employer) → identifiant interne.
-CHECK_ALIASES = {"none": "aucun", "document_open": "document_ouvert", "new_codes": "codes_nouveaux",
+CHECK_ALIASES = {"none": "aucun", "document_open": "document_ouvert", "new_codes": "codes_nouveaux", "theme_colored": "theme_colore",
                  "new_memos": "memos_nouveaux", "tab": "onglet", "quant_tab": "onglet_quant", "dataset_loaded": "jeu_charge",
                  "variable_exists": "variable_existe", "label": "etiquette",
                  "interpretation_opened": "interpretation_ouverte", "help_opened": "aide_ouverte",
-                 "distinct_values": "valeurs_distinctes", "media_open": "media_ouvert", "document_name": "document_nom",
+                 "distinct_values": "valeurs_distinctes", "media_open": "media_ouvert", "media_interval": "intervalle_media", "document_name": "document_nom",
                  "references_complete": "references_completes", "bib_style": "style_biblio", "filter_active": "filtre_actif",
                  "theme_exists": "theme_existe", "eeg_loaded": "eeg_charge", "eeg_step": "eeg_etape",
-                 "eye_loaded": "oculo_charge", "eye_area": "oculo_zone", "result": "resultat",
+                 "eye_loaded": "oculo_charge", "eye_area": "oculo_zone", "physio_loaded": "physio_charge", "result": "resultat",
                  "dataset_active": "jeu_actif", "rct_trial": "rando_essai", "rct_participants": "rando_participants",
                  "rct_unblinded": "rando_levee"}
 
@@ -717,7 +745,7 @@ def create_practice_project(path):
             audio_dst = os.path.join(os.path.dirname(os.path.abspath(path)), f"OgmaLab_temoignage_lea{_lang_suffix()}.wav")
             if not os.path.exists(audio_dst):
                 shutil.copyfile(audio_src, audio_dst)
-            db.add_document(tr("Témoignage audio – Léa (fictif).wav"), f"AUDIO_FILE:{audio_dst}")
+            db.add_media_document(tr("Témoignage audio – Léa (fictif).wav"), "audio", audio_dst)
         for name, text, key, title, authors, year, source in READINGS:
             doc_id = db.add_document(name, text)
             db.upsert_bibliography(doc_id, key, title, authors, year, source)
@@ -807,6 +835,17 @@ def create_practice_project(path):
         db.add_eye_recording(tr("Publicités (entraînement, fictif)"), eye_path, tr("CSV générique"),
                              json.dumps(eye_core.practice_settings(stimuli)),
                              datetime.datetime.now().strftime("%d/%m/%Y %H:%M"))
+        from quant_stats import AnalysisError
+        try:
+            import physio_core
+            phys_path = os.path.join(folder, f"OgmaLab_physio_images{_lang_suffix()}.csv")
+            if not os.path.exists(phys_path):
+                physio_core.make_practice_recording(phys_path)
+            db.add_physio_recording(tr("Images stressantes (entraînement, fictif)"), phys_path, physio_core.F_CSV,
+                                    json.dumps(physio_core.practice_settings()),
+                                    datetime.datetime.now().strftime("%d/%m/%Y %H:%M"))
+        except (ImportError, AnalysisError) as e:
+            print("Enregistrement physiologique d'entraînement non créé :", e)
     finally:
         db.close()
     return path

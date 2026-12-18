@@ -28,21 +28,30 @@ The `.qntq` file is a self-contained SQLite database: it can be copied, archived
 ## Step: The Project explorer
 target: arbre
 
-On the left, the **Project explorer** lists your **documents** and the **themes** (codes) you create.
+On the left, just next to the workspace bar, the **Project explorer** lists your **documents** and the **themes** (codes) you create.
 
 - **Double-click** a document to open it.
 - Themes are organised in a hierarchy (e.g. `Strategies/Sport`): you can move them by drag and drop.
 
-## Step: The work tabs
+## Step: The workspaces
 target: onglets
 
-At the top, the **tabs** correspond to the main tasks:
+On the far left, the **workspace bar** groups the main tasks. Each workspace has its own row of **sub-tabs** at the top:
 
-- **Text**: read and code documents;
-- **Multimedia**: watch, annotate and draw on videos;
-- **Queries** and **Visualizations**: query and cross-reference your codes;
-- **Bibliography**: manage your references (APA, IEEE);
-- **Quantitative data**: enter, import and analyse numeric data.
+- **🗂 Qualitative**: *Text* (read and code documents), *Multimedia* (watch, annotate and draw on videos), *Queries* and *Visualizations* (query and cross-reference your codes);
+- **📈 Quantitative**: enter, import and analyse numeric data;
+- **🧬 Biosignals**: EEG, eye tracking, physiological signals and a synchronized view that plays them together with a video;
+- **🎲 Trials**: prepare and run the randomization of a clinical trial;
+- **📚 Bibliography**: manage your references (APA, IEEE).
+
+Not using everything? **View › Project workspaces** hides the ones this project doesn't need (nothing is deleted, and you can show them again at any time).
+
+## Step: Find a tool
+target: recherche
+
+The **🔍 Search** button at the top of the bar (or **Ctrl+P**) finds any command, page or lesson: type “ICA”, “chi-square” or “import”, then **Enter**. OgmaLab opens the right workspace and runs the command.
+
+All the keyboard shortcuts (code with **Ctrl+1 … 9**, play with **Space**, switch workspace with **Ctrl+Shift+1 … 5**…) are listed in **Help › ⌨️ Keyboard shortcuts** (**Ctrl+/**).
 
 ## Step: The research journal
 target: memos
@@ -53,7 +62,7 @@ On the right, the **Journal (Memos)** is where you note your ideas, decisions an
 target: tab:Quantitative
 check: tab Quantitative
 
-Click the **📈 Quantitative data** tab. As in SPSS, you will find the **Data View**, the **Variable View**, the **Results**, and the **Analyze** and **Graphs** menus.
+In the left bar, click **📈 Quantitative**. You will find the **Data View**, the **Variable View**, the **Results**, and the **Analyze** and **Graphs** menus.
 
 ## Step: The Learning centre and the tutor
 target: tuteur

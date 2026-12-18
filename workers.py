@@ -1,17 +1,23 @@
 """OgmaLab – threads d'arrière-plan (IA, transcription, serveur Flask, mise à jour)."""
 from i18n import tr, trf  # noqa: E402,F401
+import hmac
 import json
 import logging
+import os
 import re
+import time
 
 import requests
 from PySide6.QtCore import QThread, Signal
 
 from db_manager import DatabaseManager, format_citation
+from transcript import format_stamp
+import web_capture
+import mcp_tools
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 OLLAMA_MODEL = "llama3"
-APP_VERSION = "1.1.0"
+APP_VERSION = "1.2.0"
 # Adresse de vérification des mises à jour. Vide = aucune vérification. Deux formats acceptés :
 # l'API GitHub « releases/latest » (tag_name, html_url) ou un JSON {"version": "1.2.0", "url": "..."}.
 UPDATE_URL = "https://api.github.com/repos/caseycotes-turpin/OgmaLab/releases/latest"
@@ -153,7 +159,7 @@ AnalysisWorker = EEGWorker      # même mécanisme pour l'oculométrie
 # ====================================================================== Transcription + diarisation
 class TranscribeWorker(QThread):
     status = Signal(str)
-    done = Signal(int, str, bool)    # doc_id, texte, diarisation_utilisée
+    done = Signal(int, str, bool, list)    # doc_id, texte, diarisation_utilisée, segments [(début_ms, fin_ms, texte)]
     error = Signal(str)
 
     def __init__(self, media_path, doc_id, parent=None):
@@ -171,10 +177,11 @@ class TranscribeWorker(QThread):
             model = whisper.load_model("small")
             self.status.emit(tr("Transcription en cours…"))
             result = model.transcribe(self.media_path, verbose=False)
-            lines = []
+            lines, segments = [], []
             for seg in result.get("segments", []):
-                s = int(seg["start"])
-                lines.append(f"[{s // 60:02d}:{s % 60:02d}] {seg['text'].strip()}")
+                start_ms, end_ms = int(round(seg["start"] * 1000)), int(round(seg["end"] * 1000))
+                lines.append(f"{format_stamp(start_ms)} {seg['text'].strip()}")
+                segments.append((start_ms, max(end_ms, start_ms + 1), seg["text"].strip()))
             raw_transcript = "\n".join(lines)
             if not raw_transcript.strip():
                 self.error.emit(tr("Aucun contenu parlé détecté."))
@@ -198,17 +205,50 @@ class TranscribeWorker(QThread):
                 final_text, used_ai = processed_text, True
         except Exception:
             final_text = raw_transcript
-        self.done.emit(self.doc_id, final_text, used_ai)
+        self.done.emit(self.doc_id, final_text, used_ai, segments)
 
 
 # ====================================================================== Serveur Flask local
 class APIServerWorker(QThread):
-    error = Signal(str)
+    """Serveur local (127.0.0.1) : bibliographie pour les outils de rédaction et connecteur de navigateur.
 
-    def __init__(self, db_path, host="127.0.0.1", port=8000, parent=None):
+    Le connecteur s'appaire une fois avec un code à 6 chiffres affiché dans OgmaLab ; il reçoit alors un jeton
+    à joindre à chaque capture (en-tête X-OgmaLab-Token). Sans jeton valide, aucun site ne peut écrire dans le projet.
+    """
+    error = Signal(str)
+    captured = Signal(dict)       # article reçu (champs normalisés + pdf_path éventuel)
+    paired = Signal(str)          # nouveau jeton à mémoriser
+    mcpAccess = Signal(str, str, bool)   # outil, paramètres résumés, erreur ?
+    mcpSuggestion = Signal(dict)         # suggestion de codage à valider par l'utilisateur
+
+    PAIR_SECONDS = 600
+    PAIR_MAX_TRIES = 5
+
+    def __init__(self, db_path, host="127.0.0.1", port=8000, tokens=(), pdf_folder=None, parent=None):
         super().__init__(parent)
         self.db_path, self.host, self.port = db_path, host, port
+        self.tokens = list(tokens)
+        self.pdf_folder = pdf_folder or os.path.splitext(db_path)[0] + "_articles"
+        self._pair_code, self._pair_until, self._pair_tries = None, 0.0, 0
+        self.mcp = None               # {"token", "perms", "excluded"} quand l'accès MCP est activé pour ce projet
         self._server = None
+
+    def start_pairing(self):
+        """Nouveau code d'appairage, valable 10 minutes et 5 essais."""
+        self._pair_code = web_capture.new_pair_code()
+        self._pair_until = time.monotonic() + self.PAIR_SECONDS
+        self._pair_tries = 0
+        return self._pair_code
+
+    def stop_pairing(self):
+        self._pair_code = None
+
+    def pairing_active(self):
+        return self._pair_code is not None and time.monotonic() <= self._pair_until
+
+    def _authorized(self, request):
+        given = request.headers.get("X-OgmaLab-Token", "")
+        return bool(given) and any(hmac.compare_digest(given, t) for t in self.tokens)
 
     def run(self):
         try:
@@ -220,6 +260,7 @@ class APIServerWorker(QThread):
             return
 
         app = Flask(__name__)
+        app.config["MAX_CONTENT_LENGTH"] = 120 * 1024 * 1024     # PDF en base64 compris
         CORS(app)
 
         def load_entries(keys=None):
@@ -231,6 +272,112 @@ class APIServerWorker(QThread):
             if keys:
                 rows = [r for r in rows if r["citation_key"] in keys]
             return rows
+
+        @app.get("/api/connector/ping")
+        def connector_ping():
+            return jsonify({"app": "OgmaLab", "version": APP_VERSION})
+
+        @app.post("/api/connector/pair")
+        def connector_pair():
+            code = str((request.get_json(silent=True) or {}).get("code", "")).strip()
+            if not self._pair_code or time.monotonic() > self._pair_until:
+                return jsonify({"error": "no_pairing", "message": tr("Aucun appairage en cours : dans OgmaLab, "
+                                                                     "ouvrez Bibliographie › Connecter le navigateur.")}), 403
+            self._pair_tries += 1
+            if not hmac.compare_digest(code, self._pair_code):
+                if self._pair_tries >= self.PAIR_MAX_TRIES:
+                    self._pair_code = None
+                return jsonify({"error": "bad_code", "message": tr("Code incorrect.")}), 403
+            self._pair_code = None
+            token = web_capture.new_token()
+            self.tokens.append(token)
+            self.paired.emit(token)
+            return jsonify({"token": token, "project": os.path.basename(self.db_path)})
+
+        @app.get("/api/connector/status")
+        def connector_status():
+            if not self._authorized(request):
+                return jsonify({"error": "unauthorized"}), 401
+            return jsonify({"app": "OgmaLab", "version": APP_VERSION, "project": os.path.basename(self.db_path)})
+
+        @app.post("/api/connector/capture")
+        def connector_capture():
+            if not self._authorized(request):
+                return jsonify({"error": "unauthorized", "message": tr("Connecteur non appairé.")}), 401
+            payload = request.get_json(silent=True) or {}
+            item = web_capture.normalize_capture(payload)
+            if not (item["title"] or item["doi"]):
+                return jsonify({"error": "empty", "message": tr("Ni titre ni DOI : rien à enregistrer.")}), 400
+            db = DatabaseManager(self.db_path)
+            try:
+                dup = db.find_bibliography(item["doi"], item["url"], item["title"])
+            finally:
+                db.close()
+            if dup is not None and not payload.get("force"):
+                return jsonify({"status": "duplicate", "title": dup["title"],
+                                "message": tr("Cette référence est déjà dans le projet.")}), 409
+            item["pdf_path"], item["pdf_error"] = None, None
+            if item["import_pdf"]:
+                try:
+                    if payload.get("pdf_base64"):
+                        data = web_capture.decode_pdf(payload["pdf_base64"])
+                    elif item["pdf_url"]:
+                        data = web_capture.download_pdf(item["pdf_url"], f"OgmaLab/{APP_VERSION}")
+                    else:
+                        data = None
+                    if data:
+                        path = web_capture.unique_path(self.pdf_folder, web_capture.safe_filename(item["title"]))
+                        with open(path, "wb") as fh:
+                            fh.write(data)
+                        item["pdf_path"] = path
+                except (ValueError, OSError) as exc:
+                    item["pdf_error"] = str(exc)
+            self.captured.emit(item)
+            return jsonify({"status": "ok", "title": item["title"], "pdf": bool(item["pdf_path"]),
+                            "pdf_error": item["pdf_error"], "project": os.path.basename(self.db_path)})
+
+        def mcp_guard():
+            cfg = self.mcp
+            given = request.headers.get("X-OgmaLab-Token", "")
+            if cfg is None:
+                return None, (jsonify({"error": "disabled", "message": tr(
+                    "L'accès des assistants IA est désactivé pour ce projet. Dans OgmaLab : Fichier › Assistant IA "
+                    "externe (MCP).")}), 403)
+            if not given or not hmac.compare_digest(given, cfg["token"]):
+                return None, (jsonify({"error": "unauthorized", "message": tr(
+                    "Jeton MCP invalide : recopiez la configuration affichée par OgmaLab.")}), 401)
+            return cfg, None
+
+        @app.get("/api/mcp/tools")
+        def mcp_tools_list():
+            cfg, err = mcp_guard()
+            if err:
+                return err
+            return jsonify({"project": os.path.basename(self.db_path), "tools": mcp_tools.mcp_tool_list(cfg["perms"]),
+                            "instructions": mcp_tools.server_instructions()})
+
+        @app.post("/api/mcp/call")
+        def mcp_tools_call():
+            cfg, err = mcp_guard()
+            if err:
+                return err
+            data = request.get_json(silent=True) or {}
+            name, args = str(data.get("name", "")), data.get("arguments") or {}
+            db = DatabaseManager(self.db_path)
+            try:
+                runner = mcp_tools.ToolRunner(db, cfg["perms"], cfg["excluded"])
+                text, is_error = runner.run(name, args), False
+            except mcp_tools.ToolError as exc:
+                text, is_error = str(exc), True
+            except Exception as exc:          # erreur inattendue : renvoyée à l'assistant et notée au journal
+                logging.getLogger("ogmalab").exception("Outil MCP %s", name)
+                text, is_error = trf("Erreur interne d'OgmaLab : {0}", exc), True
+            finally:
+                db.close()
+            self.mcpAccess.emit(name, json.dumps(args, ensure_ascii=False)[:300], is_error)
+            if not is_error and runner.suggestion:
+                self.mcpSuggestion.emit(runner.suggestion)
+            return jsonify({"content": text, "isError": is_error})
 
         @app.get("/api/bibliography")
         def bibliography():
@@ -314,3 +461,48 @@ class CrossrefWorker(QThread):
             self.found.emit(self.doc_id, fields)
         else:
             self.failed.emit(self.doc_id, trf("Crossref ({0}) : aucune métadonnée.", self.doi))
+
+
+# ====================================================================== Vidéo : suivi et synchronisation
+class TrackWorker(QThread):
+    """Suivi automatique d'un objet (OpenCV) en arrière-plan ; annulable."""
+    progress = Signal(int, int)
+    done = Signal(dict)
+    error = Signal(str)
+
+    def __init__(self, path, start_ms, box, end_ms, method, parent=None):
+        super().__init__(parent)
+        self.path, self.start_ms, self.box, self.end_ms, self.method = path, start_ms, box, end_ms, method
+        self._cancel = False
+
+    def cancel(self):
+        self._cancel = True
+
+    def run(self):
+        import video_track
+        try:
+            result = video_track.track_object(self.path, self.start_ms, self.box, self.end_ms, self.method,
+                                              progress=self.progress.emit, cancelled=lambda: self._cancel)
+        except Exception as exc:          # OpenCV absent, fichier illisible, codec : message à l'utilisateur
+            self.error.emit(str(exc))
+            return
+        result["cancelled"] = self._cancel
+        self.done.emit(result)
+
+
+class SyncWorker(QThread):
+    """Alignement de plusieurs vidéos par corrélation de leur son (ffmpeg + FFT)."""
+    progress = Signal(int, int)
+    done = Signal(list)
+    error = Signal(str)
+
+    def __init__(self, paths, parent=None):
+        super().__init__(parent)
+        self.paths = list(paths)
+
+    def run(self):
+        import video_sync
+        try:
+            self.done.emit(video_sync.align(self.paths, progress=self.progress.emit))
+        except Exception as exc:          # ffmpeg absent, fichier sans son, etc.
+            self.error.emit(str(exc))

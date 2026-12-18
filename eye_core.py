@@ -591,7 +591,7 @@ def aoi_metrics(rec, name, settings, trials=None):
                          fmt(ffd, 0), fmt(dwell, 0), fmt(row["pct_temps"], 1), fint(len(hits)),
                          fint(row["revisites"])])
     if not any_aoi:
-        raise AnalysisError(tr("Aucune zone d'intérêt n'est définie : dessinez-en sur l'image du stimulus (onglet Oculométrie, mode « Dessiner une zone »)."))
+        raise AnalysisError(tr("Aucune zone d'intérêt n'est définie : dessinez-en sur l'image du stimulus (Biosignaux › Oculométrie, mode « Dessiner une zone »)."))
     r = Result(tr("Oculométrie – Zones d'intérêt (AOI)"))
     r.heading(name)
     r.table(tr("Mesures par essai et par zone"), [tr("Essai"), tr("Condition"), tr("Zone"), tr("Regardée"), tr("TTFF (ms)"),

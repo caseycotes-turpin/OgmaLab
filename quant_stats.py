@@ -1,4 +1,4 @@
-"""OgmaLab – moteur statistique (phase 1 : procédures courantes de SPSS) et rendu des résultats.
+"""OgmaLab – moteur statistique (phase 1 : procédures statistiques courantes) et rendu des résultats.
 
 Chaque procédure reçoit le Dataset (métadonnées) et un DataFrame « propre » (valeurs manquantes → NaN,
 filtre appliqué) et retourne un objet Result : une suite d'éléments (titres, textes, tableaux, figures)
@@ -57,7 +57,7 @@ def fint(x):
 
 
 def fp(p):
-    """p au format APA / SPSS (« < ,001 », « ,042 »)."""
+    """p au format APA (« < ,001 », « ,042 »)."""
     if p is None or (isinstance(p, float) and math.isnan(p)):
         return ""
     sep = i18n.decimal_sep()
@@ -279,8 +279,8 @@ def mean_ci(x, conf=0.95):
     return m - h, m + h
 
 
-def pct_spss(x, q):
-    """Centile « moyenne pondérée » (méthode HAVERAGE de SPSS)."""
+def pct_weighted(x, q):
+    """Centile par moyenne pondérée de (n + 1) × q (définition 6 de Hyndman et Fan)."""
     return float(np.percentile(x, q, method="weibull")) if len(x) else np.nan
 
 
@@ -352,7 +352,7 @@ def frequencies(ds, df, variables, stats_keys=(), percentiles="", chart=tr("Aucu
                 continue
             if key == "quartiles":
                 for q in (25, 50, 75):
-                    rows.append([tr("Centiles"), str(q)] + [fmt(pct_spss(num(df, v).dropna(), q), 2) for v in numeric_vars])
+                    rows.append([tr("Centiles"), str(q)] + [fmt(pct_weighted(num(df, v).dropna(), q), 2) for v in numeric_vars])
                 continue
             line = [lab, ""]
             for v in numeric_vars:
@@ -379,7 +379,7 @@ def frequencies(ds, df, variables, stats_keys=(), percentiles="", chart=tr("Aucu
                 rows.append([tr("Erreur std. d'aplatissement"), ""] + [fmt(kurt_se(num(df, v).notna().sum()), 3)
                                                                   for v in numeric_vars])
         for q in pcts:
-            rows.append([tr("Centiles"), fmt(q, 0)] + [fmt(pct_spss(num(df, v).dropna(), q), 2) for v in numeric_vars])
+            rows.append([tr("Centiles"), fmt(q, 0)] + [fmt(pct_weighted(num(df, v).dropna(), q), 2) for v in numeric_vars])
         notes = [tr("a. Il existe plusieurs modes. La plus petite valeur est affichée.")] if multi_mode else []
         r.table(tr("Statistiques"), ["", ""] + [ds.label(v) for v in numeric_vars], rows, notes)
     for v in variables:
@@ -542,7 +542,7 @@ def explore(ds, df, dependents, factor=None, plots=("box", "hist", "qq"), normal
             if n == 0:
                 continue
             lo, hi = mean_ci(x)
-            q1, q3 = pct_spss(x, 25), pct_spss(x, 75)
+            q1, q3 = pct_weighted(x, 25), pct_weighted(x, 75)
             items = [(tr("Moyenne"), x.mean(), stats.sem(x) if n > 1 else np.nan),
                      (tr("IC à 95 % – borne inférieure"), lo, None), (tr("IC à 95 % – borne supérieure"), hi, None),
                      (tr("Moyenne tronquée à 5 %"), stats.trim_mean(x, 0.05), None), (tr("Médiane"), np.median(x), None),

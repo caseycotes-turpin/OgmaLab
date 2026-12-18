@@ -6,9 +6,9 @@ type: software
 authors:
   - family-names: "Cotes-Turpin"
     given-names: "Casey"
-version: "1.1.0"
-date-released: "2026-12-17"
-license: GPL-3.0-or-later
+version: "1.2.0"
+date-released: "2026-12-18"
+license: MIT
 repository-code: "https://github.com/caseycotes-turpin/OgmaLab"
 url: "https://github.com/caseycotes-turpin/OgmaLab"
 keywords:

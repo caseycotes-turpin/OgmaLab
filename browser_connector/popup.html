@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <img src="icons/icon32.png" alt="">
+    <div>
+      <div class="brand">OgmaLab</div>
+      <div id="project" class="muted"></div>
+    </div>
+  </header>
+
+  <section id="view-offline" hidden>
+    <p class="warn" data-i18n="offline"></p>
+    <button id="retry" data-i18n="retry"></button>
+  </section>
+
+  <section id="view-pair" hidden>
+    <p data-i18n="pairIntro"></p>
+    <input id="code" inputmode="numeric" autocomplete="off" maxlength="7" placeholder="123 456">
+    <button id="pair" class="primary" data-i18n="pairButton"></button>
+    <p id="pair-msg" class="warn"></p>
+  </section>
+
+  <section id="view-form" hidden>
+    <p id="not-article" class="note" data-i18n="notArticle" hidden></p>
+    <label data-i18n="fTitle"></label>
+    <textarea id="title" rows="3"></textarea>
+    <label data-i18n="fAuthors"></label>
+    <textarea id="authors" rows="3"></textarea>
+    <div class="row">
+      <div><label data-i18n="fYear"></label><input id="year"></div>
+      <div class="grow"><label data-i18n="fDoi"></label><input id="doi"></div>
+    </div>
+    <label data-i18n="fJournal"></label>
+    <input id="journal">
+    <label data-i18n="fUrl"></label>
+    <input id="url">
+    <label class="check"><input type="checkbox" id="import-pdf"> <span id="pdf-label"></span></label>
+    <button id="save" class="primary" data-i18n="save"></button>
+    <p id="result"></p>
+    <button id="force" data-i18n="addAnyway" hidden></button>
+  </section>
+
+  <footer><a href="#" id="unpair" data-i18n="unpair" hidden></a></footer>
+  <script src="extract.js"></script>
+  <script src="popup.js"></script>
+</body>
+</html>

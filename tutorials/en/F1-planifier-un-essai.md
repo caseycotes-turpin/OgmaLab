@@ -29,7 +29,7 @@ The target effect should be the **smallest clinically important effect** (for th
 target: quant_menus
 check: result "Clinical trials – Sample size"
 
-Open the **📈 Quantitative data** tab, then the menu **Analysis › Clinical trials › Sample size…**
+In the left bar, open the **📈 Quantitative** workspace, then the menu **Analyze › Clinical trials › Sample size…**
 
 - Outcome type: **Mean (continuous variable)**; design: **Superiority (two-sided test)**
 - Expected difference between means: **3**; standard deviation of the outcome: **6**
@@ -38,11 +38,11 @@ Open the **📈 Quantitative data** tab, then the menu **Analysis › Clinical t
 
 How many participants must be **analysed** per arm? How many must be **recruited**?
 
-## Step: Open the Randomization tab
+## Step: Open the Trials workspace
 target: tab:Randomization
 check: tab Randomization
 
-Click the **🎲 Randomization** tab at the top of the window. This is where you prepare the allocation list and randomize participants, as in REDCap's randomization module.
+In the left bar, click **🎲 Trials**: the **🎲 Randomization** page opens. This is where you prepare the allocation list and randomize participants, as in REDCap's randomization module.
 
 ## Step: Create the randomization plan
 target: rando_liste

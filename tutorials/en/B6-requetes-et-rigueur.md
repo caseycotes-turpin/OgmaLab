@@ -31,7 +31,7 @@ These criteria are debated: in reflexive thematic analysis, Braun and Clarke pre
 target: autocodage
 check: new_codes 1
 
-Open the **Queries** tab. Type the word `support` and the theme `Social support/Explicit mentions`, then click **“Run auto-coding”**. Every paragraph containing the word is coded.
+In the **🗂 Qualitative** workspace, open the **Queries** sub-tab. Type the word `support` and the theme `Social support/Explicit mentions`, then click **“Run auto-coding”**. Every paragraph containing the word is coded.
 
 :::advanced
 Lexical auto-coding is fast but blind to meaning (negations, irony, synonyms): always reread the passages coded automatically.
@@ -47,7 +47,7 @@ Choose two themes (A and B) and click **“Search”**: the list shows the inter
 target: tab:Visualizations
 check: tab Visualizations
 
-Open the **Visualizations** tab: the matrix shows how many documents share each pair of themes. A dark cell signals a frequent association, to be **examined** by rereading the excerpts.
+Open the **Visualizations** sub-tab (🗂 Qualitative workspace): the matrix shows how many documents share each pair of themes. A dark cell signals a frequent association, to be **examined** by rereading the excerpts.
 
 ## Step: Keep an audit trail
 target: memos

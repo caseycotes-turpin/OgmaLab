@@ -19,7 +19,7 @@ Une **interaction** signifie que l'effet d'une variable dépend d'une autre : ic
 :::
 
 :::avancé
-Sans randomisation, l'ANCOVA ajuste les différences initiales mais ne rend pas les groupes comparables sur d'autres variables non mesurées. Les sommes des carrés sont de type III, comme dans SPSS. En mesures répétées, la sphéricité (Mauchly) conditionne la lecture univariée : avec ε de Greenhouse-Geisser < 0,75, utilisez la correction ou les tests multivariés.
+Sans randomisation, l'ANCOVA ajuste les différences initiales mais ne rend pas les groupes comparables sur d'autres variables non mesurées. Les sommes des carrés sont de type III. En mesures répétées, la sphéricité (Mauchly) conditionne la lecture univariée : avec ε de Greenhouse-Geisser < 0,75, utilisez la correction ou les tests multivariés.
 :::
 
 ## Étape : Une ANCOVA

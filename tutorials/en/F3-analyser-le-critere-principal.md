@@ -26,13 +26,13 @@ Missing data matter: the complete-case analysis is only unbiased if the data are
 target: quant_jeu
 check: dataset_active SLEEP
 
-In the **📈 Quantitative data** tab, choose the dataset **SLEEP trial – CBT-I app (practice, fictional)** in the “Dataset” list. Browse the variables: **arm**, **isi_baseline**, **isi_wk12**, **remission**, **adherence**.
+In the **📈 Quantitative** workspace, choose the dataset **SLEEP trial – CBT-I app (practice, fictional)** in the “Dataset” list. Browse the variables: **arm**, **isi_baseline**, **isi_wk12**, **remission**, **adherence**.
 
 ## Step: The CONSORT diagram
 target: quant_menus
 check: result "Clinical trials – CONSORT diagram" isi_wk12
 
-Menu **Analysis › Clinical trials › CONSORT diagram…**
+Menu **Analyze › Clinical trials › CONSORT diagram…**
 
 - Randomization arm: **arm**; primary outcome: **isi_wk12**; adherence: **adherence**
 - People assessed: **240**; excluded: **80**; reason: “ISI < 10 or declined”
@@ -44,7 +44,7 @@ How many participants were lost to follow-up in each arm?
 target: quant_menus
 check: result "Clinical trials – Table 1 (baseline characteristics)" age
 
-Menu **Analysis › Clinical trials › Table 1 (baseline characteristics)…**
+Menu **Analyze › Clinical trials › Table 1 (baseline characteristics)…**
 
 - Arm: **arm**; characteristics: **site**, **sex**, **age**, **isi_baseline**; **OK**.
 
@@ -54,7 +54,7 @@ Notice there are no p-values, and read the **Std. difference** column.
 target: quant_menus
 check: result "Clinical trials – Continuous outcome" isi_baseline
 
-Menu **Analysis › Clinical trials › Continuous outcome (ANCOVA)…**
+Menu **Analyze › Clinical trials › Continuous outcome (ANCOVA)…**
 
 - Outcome: **isi_wk12**; arm: **arm**; baseline measure: **isi_baseline**; other covariates: **site**
 - Population: **Intention to treat**; missing data: **Complete cases**; **OK**.
@@ -71,7 +71,7 @@ Run the same analysis again, choosing **Missing data: Multiple imputation (20 da
 target: quant_menus
 check: result "Clinical trials – Binary outcome" remission
 
-Menu **Analysis › Clinical trials › Binary outcome (risks)…**
+Menu **Analyze › Clinical trials › Binary outcome (risks)…**
 
 - Outcome: **remission**; arm: **arm**; event value: **1**; the event is **favourable**; **OK**.
 

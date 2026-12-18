@@ -1,4 +1,4 @@
-"""OgmaLab – modèle de données quantitatives (équivalent « Affichage des données / des variables » de SPSS).
+"""OgmaLab – modèle de données quantitatives (affichage des données et des variables).
 
 Aucune requête SQL ici : la persistance passe par DatabaseManager (sérialisation JSON fournie par Dataset).
 Contient aussi les transformations (calculer, recoder, rangs, filtre, tri) et l'import / export de fichiers.
@@ -354,7 +354,7 @@ def _try_number(x):
 
 
 # ====================================================================== transformations
-SPSS_FUNCS_HELP = (tr("Fonctions : MEAN(a,b,…), SUM(…), SD(…), MIN(…), MAX(…), NVALID(…), LN(x), LG10(x), EXP(x), SQRT(x), ABS(x), RND(x), TRUNC(x), IF(condition, si_vrai, si_faux), MISSING(x). Opérateurs : + - * / ** ; comparaisons == != < > <= >= ; & (et), | (ou), ~ (non). Pour un nom de variable non standard : col(\"nom\")."))
+FUNCS_HELP = (tr("Fonctions : MEAN(a,b,…), SUM(…), SD(…), MIN(…), MAX(…), NVALID(…), LN(x), LG10(x), EXP(x), SQRT(x), ABS(x), RND(x), TRUNC(x), IF(condition, si_vrai, si_faux), MISSING(x). Opérateurs : + - * / ** ; comparaisons == != < > <= >= ; & (et), | (ou), ~ (non). Pour un nom de variable non standard : col(\"nom\")."))
 
 
 def _rowwise(func):
