@@ -39,6 +39,13 @@ vérifier: memos_nouveaux 1
 
 Créez un mémo `Résultats – thème 1` et rédigez un paragraphe : nom du thème, définition, analyse, un ou deux extraits courts entre guillemets avec le pseudonyme, et la nuance apportée par un cas divergent.
 
+## Étape : Créer un rapport
+cible: arbre
+
+Ouvrez **Fichier › 📄 Créer un rapport…**. Cochez le livre de codes et, dans « Extraits », les deux ou trois extraits que vous avez choisis, puis enregistrez en Word. Le rapport rassemble des tableaux numérotés au style APA et la source de chaque extrait ; il reste à écrire l'analyse.
+
+Si le projet n'est pas une copie anonymisée, OgmaLab vous avertit avant d'exporter des extraits (leçon B10).
+
 ## Étape : Demander un retour au tuteur
 cible: tuteur
 

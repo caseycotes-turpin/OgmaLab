@@ -14,9 +14,10 @@ if sys.platform == "win32":
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QIcon
-from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtWidgets import QApplication, QDialog, QFileDialog, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
 import theme
+from db_manager import ProjectTooNewError
 from main_window import MainWindow
 from tutorial import TutorialSettings, create_practice_project
 from tutorial_ui import LevelDialog
@@ -90,10 +91,62 @@ def ask_practice_path():
     return create_practice_project(path)
 
 
+def self_check(report):
+    """Vérifie que les composants livrés avec l'application se chargent (« OgmaLab.exe --verifier rapport.txt »)."""
+    import tempfile
+
+    import anonymize
+    import face_blur
+    import reports
+
+    def names(lang, text, expected):
+        found = anonymize.detect([text], lang)
+        if (anonymize.PERSON, expected) not in found:
+            raise RuntimeError(f"{expected} : {found}")
+
+    def key():
+        path = os.path.join(folder, "k.ogmakey")
+        anonymize.save_key(path, "mot de passe", [anonymize.Term("Zoé", replacement="P1")], "p", "d")
+        if anonymize.open_key(path, "mot de passe")["terms"][0]["text"] != "Zoé":
+            raise RuntimeError("clé illisible")
+
+    def video():
+        path = os.path.join(folder, "v.mp4")
+        writer = face_blur._Writer(path, 25, 64, 64, [])
+        for _ in range(5):
+            writer.write(face_blur.np.zeros((64, 64, 3), "uint8"))
+        writer.finish()
+        info, _zones = face_blur.detect(path, os.path.join(folder, "t.mp4"))
+        if info["frames"] != 5:
+            raise RuntimeError(info)
+
+    def report_file(kind):
+        path = os.path.join(folder, "r." + kind)
+        reports.SAVERS[kind]([("title", "T", []), ("table", "1", "t", ["a", "b"], [["c", "d"]], ["n"])], path)
+
+    checks = {"noms fr": lambda: names("fr", "Hier, j'ai parlé avec Sophie Gagnon dans la cuisine.", "Sophie Gagnon"),
+              "noms en": lambda: names("en", "Yesterday I talked with Sarah Connor in the kitchen.", "Sarah Connor"),
+              "clé": key, "visages": video, "docx": lambda: report_file("docx"), "pdf": lambda: report_file("pdf"),
+              "html": lambda: report_file("html")}
+    lines = []
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+        for name, check in checks.items():
+            try:
+                check()
+                lines.append(f"OK {name}")
+            except Exception as exc:              # le rapport nomme chaque composant en défaut
+                lines.append(f"ÉCHEC {name} : {type(exc).__name__} : {exc}")
+    with open(report, "w", encoding="utf-8") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return 0 if all(line.startswith("OK") for line in lines) else 1
+
+
 def main():
     logging.basicConfig(level=logging.WARNING, format="%(asctime)s OgmaLab %(levelname)s : %(message)s")
     app = QApplication(sys.argv)
     app.setApplicationName("OgmaLab")
+    if len(sys.argv) == 3 and sys.argv[1] == "--verifier":
+        return self_check(sys.argv[2])
     theme.apply_theme(app, theme.saved_theme())
     icon_file = resource_path(os.path.join("Assets", "icon256.png"))
     if os.path.exists(icon_file):
@@ -123,7 +176,11 @@ def main():
             path, start_tutorial = choice
     # Interface unique : tout projet (y compris les anciens « Qualitatif » / « Quantitatif ») est ouvert
     # dans la fenêtre complète, qui regroupe les outils qualitatifs, multimédias et quantitatifs.
-    win = MainWindow(path, start_tutorial=start_tutorial)
+    try:
+        win = MainWindow(path, start_tutorial=start_tutorial)
+    except ProjectTooNewError as exc:
+        QMessageBox.warning(None, tr("Ouvrir un projet"), str(exc))
+        return 1
     if os.path.exists(icon_file):
         win.setWindowIcon(QIcon(icon_file))
     win.show()

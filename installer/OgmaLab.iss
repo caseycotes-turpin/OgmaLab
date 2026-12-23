@@ -4,7 +4,7 @@
 ; The installer is written to dist\OgmaLab-<version>-setup.exe.
 
 #define AppName "OgmaLab"
-#define AppVersion "1.2.0"
+#define AppVersion "1.3.0"
 #define AppPublisher "Casey Cotes-Turpin"
 #define AppURL "https://github.com/caseycotes-turpin/OgmaLab"
 #define AppExe "OgmaLab.exe"

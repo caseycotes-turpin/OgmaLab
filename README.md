@@ -29,6 +29,13 @@ It is written in Python with PySide6 (Qt 6). The interface is available in **Fre
 - Transcribe recordings with **Whisper** on your own machine. Ollama can then label the speakers, with a safeguard that refuses any shortened (summarised) transcript.
 - AI-assisted coding and questions about a document through a local **Ollama** model.
 
+### Teamwork, anonymization and reports
+- **Several coders**: every code belongs to a person (**Coding** menu). You see only your own codes until you choose to show everyone's, so each person codes blind. Prepare a copy to code for a colleague and import their codes back.
+- **Inter-coder agreement**: percent agreement, Cohen's or Fleiss' kappa and Krippendorff's alpha, per theme, by sentence, paragraph or time slice, with the list of disagreements to discuss.
+- **Text anonymization** (**File › Anonymize the project**): offline detection of names, places, organizations, dates, emails and phone numbers in French and English, a review of every hit, then a **new project file** with consistent pseudonyms. Codes stay on their passages. The key is saved in a separate password-protected file. Detection misses names: always review the documents.
+- **Face blurring** (**Video › Blur faces**): offline detection, review, areas added by hand and followed, and a new video without sound unless you ask to keep it. Voices are not disguised.
+- **Reports** in Word, PDF or HTML (**File › Create a report**): corpus, codebook, chosen excerpts, co-occurrences, agreement, statistics, memos and references, with APA-style tables.
+
 ### Quantitative statistics
 - Data View and Variable View, with labels, value labels, missing values and level of measurement. Import and export `.sav`, Excel and CSV files.
 - Data tools: compute and recode variables, select cases, split the file, restructure from wide to long format.
@@ -69,7 +76,7 @@ EEG, eye tracking and physiological signals are sub-tabs of the **🧬 Biosignal
 - **The data the assistant reads leaves your computer** and is processed by the AI provider. You alone are responsible for complying with privacy laws, ethics approvals, participants' consent and your institution's policies. Read [AI-ASSISTANT-ACCESS.md](AI-ASSISTANT-ACCESS.md) before turning it on. For fully offline work, use the built-in Ollama tutor.
 
 ### Learning centre
-- 41 interactive lessons in six tracks: getting started, qualitative analysis, statistics (including EEG, eye tracking and physiological signals), mixed methods, writing up results, and randomized clinical trials. The trials track ends with a knowledge base on trial designs (parallel, non-inferiority, crossover, cluster, factorial, stepped wedge, pilot, pragmatic, N-of-1, adaptive), randomization and risk of bias, and protocols and reporting (SPIRIT, CONSORT and its extensions).
+- 43 interactive lessons in six tracks: getting started, qualitative analysis, statistics (including EEG, eye tracking and physiological signals), mixed methods, writing up results, and randomized clinical trials. The trials track ends with a knowledge base on trial designs (parallel, non-inferiority, crossover, cluster, factorial, stepped wedge, pilot, pragmatic, N-of-1, adaptive), randomization and risk of bias, and protocols and reporting (SPIRIT, CONSORT and its extensions).
 - Lessons highlight the relevant part of the interface and check each step. Content adapts to the learner's level (beginner, intermediate, advanced).
 - A practice project with interviews, a survey dataset, an audio testimony, a bibliography, an EEG recording, an eye-tracking recording, a physiological recording (skin conductance, ECG, breathing) and three fictional trials (parallel, crossover and cluster).
 - A **“Which test?”** assistant, and a **“When should I use this test?”** sheet in every analysis dialog.
@@ -153,6 +160,11 @@ Each project is a self-contained SQLite database with the `.qntq` extension. It 
 | `multicam_window.py` | Synchronized multi-camera player |
 | `mcp_tools.py` / `mcp_window.py` / `ogmalab_mcp.py` | External AI assistant access: tools and permissions, consent and settings window, stdio MCP bridge |
 | `web_capture.py` / `connector_window.py` / `browser_connector/` | Browser connector: metadata clean-up, pairing window, Chrome/Edge extension |
+| `agreement.py` / `agreement_window.py` | Inter-coder agreement measures, coding copies, import and comparison window |
+| `anonymize.py` / `anonymize_window.py` | Name detection (spaCy), replacement that keeps code positions, encrypted key, review window |
+| `face_blur.py` / `face_window.py` | Face detection (YuNet), blurring (ffmpeg), review window |
+| `reports.py` / `report_window.py` | Word, PDF and HTML reports built from the same content |
+| `tests/` | Automated tests: `python -m unittest` |
 | `workers.py` | Background threads: Ollama, Whisper, Flask server, long computations |
 | `quant_data.py` | Dataset model, variable metadata, import/export, transformations |
 | `quant_stats.py` | Core statistics, result model, automatic interpretation |
@@ -190,12 +202,12 @@ Everything runs locally. Documents, recordings and data never leave your compute
 
 If OgmaLab helps your research, please cite it in your articles, theses and conference papers. GitHub's **Cite this repository** button (from [`CITATION.cff`](CITATION.cff)) gives the reference in APA and BibTeX formats. For example:
 
-> Cotes-Turpin, C. (2026). *OgmaLab* (Version 1.2.0) [Computer software]. https://github.com/caseycotes-turpin/OgmaLab
+> Cotes-Turpin, C. (2026). *OgmaLab* (Version 1.3.0) [Computer software]. https://github.com/caseycotes-turpin/OgmaLab
 
-If a formal citation doesn't fit, a short acknowledgement in the methods section is welcome, for example: "Analyses were carried out with OgmaLab 1.2.0 (https://github.com/caseycotes-turpin/OgmaLab)."
+If a formal citation doesn't fit, a short acknowledgement in the methods section is welcome, for example: "Analyses were carried out with OgmaLab 1.3.0 (https://github.com/caseycotes-turpin/OgmaLab)."
 
 ## License
 
 OgmaLab's source code is released under the [MIT License](LICENSE). Copyright © 2026 Casey Cotes-Turpin.
 
-The Windows build bundles third-party libraries that keep their own licenses, listed in `THIRD-PARTY-NOTICES.txt` inside the download. In particular, PDF import uses [PyMuPDF](https://github.com/pymupdf/PyMuPDF), which is licensed under the GNU AGPL v3.0, the interface uses Qt for Python (PySide6) under the GNU LGPL v3.0, and the multi-camera sound alignment runs the ffmpeg program (GNU GPL v3.0 build shipped by imageio-ffmpeg) as a separate process.
+The Windows build bundles third-party libraries that keep their own licenses, listed in `THIRD-PARTY-NOTICES.txt` inside the download. In particular, PDF import uses [PyMuPDF](https://github.com/pymupdf/PyMuPDF), which is licensed under the GNU AGPL v3.0, the interface uses Qt for Python (PySide6) under the GNU LGPL v3.0, the multi-camera sound alignment and the face blurring run the ffmpeg program (GNU GPL v3.0 build shipped by imageio-ffmpeg) as a separate process, and factor analysis uses [factor_analyzer](https://github.com/EducationalTestingService/factor_analyzer), which is licensed under the GNU GPL v2.0 or later. Name detection uses [spaCy](https://spacy.io) (MIT) with the French model fr_core_news_md (LGPL-LR) and the English model en_core_web_md (MIT); face detection uses the YuNet model (MIT).

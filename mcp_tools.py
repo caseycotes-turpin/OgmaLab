@@ -190,7 +190,7 @@ class ToolRunner:
 
     def _list_themes(self, args):
         if not self.excluded:
-            rows = [dict(r) for r in self.db.theme_code_counts()]
+            rows = [{k: r[k] for k in ("path", "n_text", "n_media", "n_docs")} for r in self.db.theme_code_counts()]
         else:
             rows = []
             for r in self.db.theme_code_counts():

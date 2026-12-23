@@ -12,7 +12,7 @@ import os
 import re
 import sqlite3
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 # Tables du mode qualitatif (schéma v1) : positions de codage, clés étrangères, thèmes, métadonnées à clé unique.
 SCHEMA_QUALI = """
@@ -43,7 +43,13 @@ CREATE TABLE IF NOT EXISTS transcript_segments (
 CREATE INDEX IF NOT EXISTS idx_transcript_segments_doc ON transcript_segments(doc_id, start_ms);
 CREATE TABLE IF NOT EXISTS themes (
     id   INTEGER PRIMARY KEY,
-    path TEXT NOT NULL UNIQUE CHECK (length(trim(path)) > 0)
+    path TEXT NOT NULL UNIQUE CHECK (length(trim(path)) > 0),
+    keep INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS coders (
+    id         INTEGER PRIMARY KEY,
+    name       TEXT NOT NULL UNIQUE CHECK (length(trim(name)) > 0),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 CREATE TABLE IF NOT EXISTS codes (
     id         INTEGER PRIMARY KEY,
@@ -54,10 +60,12 @@ CREATE TABLE IF NOT EXISTS codes (
     segment    TEXT NOT NULL,
     origin     TEXT NOT NULL DEFAULT 'manual' CHECK (origin IN ('manual', 'lexical', 'ai', 'migrated')),
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    coder_id   INTEGER REFERENCES coders(id) ON DELETE CASCADE,
     CHECK ((start_pos IS NULL AND end_pos IS NULL) OR (start_pos >= 0 AND end_pos > start_pos))
 );
 CREATE INDEX IF NOT EXISTS idx_codes_doc   ON codes(doc_id, start_pos);
 CREATE INDEX IF NOT EXISTS idx_codes_theme ON codes(theme_id);
+CREATE INDEX IF NOT EXISTS idx_codes_coder ON codes(coder_id);
 CREATE TABLE IF NOT EXISTS video_codes (
     id           INTEGER PRIMARY KEY,
     doc_id       INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -66,10 +74,12 @@ CREATE TABLE IF NOT EXISTS video_codes (
     timestamp    INTEGER NOT NULL CHECK (timestamp >= 0),
     end_ms       INTEGER CHECK (end_ms IS NULL OR end_ms > timestamp),
     drawing_data TEXT CHECK (drawing_data IS NULL OR json_valid(drawing_data)),
-    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+    created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+    coder_id     INTEGER REFERENCES coders(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS idx_video_codes_doc   ON video_codes(doc_id, timestamp);
 CREATE INDEX IF NOT EXISTS idx_video_codes_theme ON video_codes(theme_id);
+CREATE INDEX IF NOT EXISTS idx_video_codes_coder ON video_codes(coder_id);
 CREATE TABLE IF NOT EXISTS video_tracks (
     id         INTEGER PRIMARY KEY,
     doc_id     INTEGER NOT NULL REFERENCES documents(id) ON DELETE CASCADE,
@@ -151,8 +161,10 @@ UNTHEMED = "(Sans thème)"
 LEGACY_MEDIA = {"VIDEO_FILE:": "video", "AUDIO_FILE:": "audio"}
 
 _DOC_COLS = "id, name, kind, content, media_path, source_id"
-_CODE_COLS = "c.id, c.doc_id, t.path AS name, c.segment, c.start_pos, c.end_pos, c.origin"
-_VCODE_COLS = "v.id, v.doc_id, t.path AS name, v.note, v.timestamp, v.end_ms, v.drawing_data"
+_CODE_COLS = ("c.id, c.doc_id, t.path AS name, c.segment, c.start_pos, c.end_pos, c.origin, c.coder_id, "
+              "(SELECT name FROM coders WHERE id=c.coder_id) AS coder")
+_VCODE_COLS = ("v.id, v.doc_id, t.path AS name, v.note, v.timestamp, v.end_ms, v.drawing_data, v.coder_id, "
+               "(SELECT name FROM coders WHERE id=v.coder_id) AS coder")
 
 
 def _like_escape(s: str) -> str:
@@ -198,22 +210,36 @@ def _sha(text):
     return hashlib.sha256(text.encode("utf-8")).hexdigest() if text is not None else None
 
 
+class ProjectTooNewError(Exception):
+    """Projet enregistré par une version plus récente d'OgmaLab : l'ouvrir ici pourrait perdre des données."""
+
+
 class DatabaseManager:
     def __init__(self, path: str):
         self.path = path
         self.conn = sqlite3.connect(path, check_same_thread=False)
         self.conn.row_factory = sqlite3.Row
         self.migration_report = None
+        self.upgrade_backup = None            # sauvegarde faite avant la conversion d'un projet v1 à v3
+        self.adopted_codes = 0                # codages sans auteur (ajoutés par la version 1.2) attribués à l'ouverture
         version = self.conn.execute("PRAGMA user_version").fetchone()[0]
+        if version > SCHEMA_VERSION:
+            self.conn.close()
+            raise ProjectTooNewError(trf("Ce projet a été enregistré par une version plus récente d'OgmaLab (format {0}). "
+                                         "Installez la dernière version pour l'ouvrir.", version))
         if version < SCHEMA_VERSION and self._is_legacy_project():
             self.migration_report = self._migrate_v0_to_v1()
         elif 1 <= version < SCHEMA_VERSION:
             self._upgrade_v1_to_v2()          # chaque étape vérifie les colonnes : sans effet si déjà faite
+            if self._needs_v4():
+                self.upgrade_backup = self._backup(f".bak-v{version}")
             self._upgrade_v2_to_v3()
+            self._upgrade_v3_to_v4()
         self.conn.execute("PRAGMA foreign_keys = ON")
         self.conn.executescript(SCHEMA_QUALI + SCHEMA_OTHER)
         self.conn.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
         self.conn.commit()
+        self._ensure_coders()
 
     def close(self):
         try:
@@ -245,6 +271,32 @@ class DatabaseManager:
             self.conn.execute("ALTER TABLE bibliography ADD COLUMN url TEXT")
         self.conn.commit()
 
+    def _needs_v4(self):
+        return any(self._table_exists(t) and col not in self._columns(t)
+                   for t, col in (("codes", "coder_id"), ("video_codes", "coder_id"), ("themes", "keep")))
+
+    def _upgrade_v3_to_v4(self):
+        """v4 : auteur de chaque codage (coder_id) et thèmes conservés même sans codage (keep)."""
+        for table in ("codes", "video_codes"):
+            if self._table_exists(table) and "coder_id" not in self._columns(table):
+                self.conn.execute(f"ALTER TABLE {table} ADD COLUMN coder_id INTEGER "
+                                  "REFERENCES coders(id) ON DELETE CASCADE")
+        if self._table_exists("themes") and "keep" not in self._columns("themes"):
+            self.conn.execute("ALTER TABLE themes ADD COLUMN keep INTEGER NOT NULL DEFAULT 0")
+        self.conn.commit()
+
+    def _backup(self, suffix):
+        """Copie du projet à côté de l'original ; un numéro est ajouté si la sauvegarde existe déjà."""
+        path, n = self.path + suffix, 2
+        while os.path.exists(path):
+            path, n = f"{self.path}{suffix}-{n}", n + 1
+        target = sqlite3.connect(path)
+        try:
+            self.conn.backup(target)
+        finally:
+            target.close()
+        return path
+
     def _is_legacy_project(self):
         """Projet créé avant le schéma v1 : la table codes porte encore le nom du thème en texte."""
         return self._table_exists("codes") and "name" in self._columns("codes")
@@ -260,13 +312,7 @@ class DatabaseManager:
                   "codes_dropped_missing_document": 0, "video_codes_dropped_missing_document": 0,
                   "video_codes_bad_drawing_json": 0, "bibliography_entries": 0,
                   "bibliography_dropped_missing_document": 0}
-        backup_path = self.path + ".bak-v0"
-        n = 2
-        while os.path.exists(backup_path):
-            backup_path, n = f"{self.path}.bak-v0-{n}", n + 1
-        with sqlite3.connect(backup_path) as backup:
-            self.conn.backup(backup)
-        report["backup"] = backup_path
+        report["backup"] = self._backup(".bak-v0")
 
         conn = self.conn
         conn.commit()
@@ -399,6 +445,345 @@ class DatabaseManager:
         logging.getLogger("ogmalab").info("Projet converti au schéma v1 : %s", report)
         return report
 
+    # ------------------------------------------------------------------ personnes qui codent
+    ACTIVE_CODER_KEY, CODER_VIEW_KEY = "active_coder", "coder_view"
+
+    def _ensure_coders(self):
+        """Tout projet a au moins une personne qui code ; un codage sans auteur revient à la première."""
+        first = self.conn.execute("SELECT MIN(id) FROM coders").fetchone()[0]
+        known = first is not None
+        if not known:
+            self.conn.execute("INSERT OR IGNORE INTO coders (name) VALUES (?)", (tr("Codeur·euse 1"),))
+            first = self.conn.execute("SELECT MIN(id) FROM coders").fetchone()[0]
+        n = 0
+        for table in ("codes", "video_codes"):
+            if self.conn.execute(f"SELECT 1 FROM {table} WHERE coder_id IS NULL LIMIT 1").fetchone():
+                n += self.conn.execute(f"UPDATE {table} SET coder_id=? WHERE coder_id IS NULL", (first,)).rowcount
+        self.conn.commit()
+        self.adopted_codes = n if known else 0
+
+    def get_coders(self):
+        return self.conn.execute("SELECT id, name FROM coders ORDER BY id").fetchall()
+
+    def coder_name(self, coder_id):
+        row = self.conn.execute("SELECT name FROM coders WHERE id=?", (coder_id,)).fetchone()
+        return row["name"] if row else ""
+
+    def active_coder(self) -> int:
+        """Personne à qui sont attribués les nouveaux codages."""
+        try:
+            wanted = int(self.get_metadata(self.ACTIVE_CODER_KEY) or 0)
+        except ValueError:
+            wanted = 0
+        row = self.conn.execute("SELECT id FROM coders WHERE id=?", (wanted,)).fetchone() or \
+            self.conn.execute("SELECT MIN(id) AS id FROM coders").fetchone()
+        return row["id"]
+
+    def set_active_coder(self, coder_id):
+        if not self.coder_name(coder_id):
+            raise ValueError(trf("Personne inconnue : {0}", coder_id))
+        self.set_metadata(self.ACTIVE_CODER_KEY, str(int(coder_id)))
+
+    def add_coder(self, name) -> int:
+        """Ajoute une personne. Les thèmes existants forment alors un livre de codes commun : ils sont conservés
+        même sans codage, pour que chaque personne les voie. ValueError si le nom est vide ou déjà pris."""
+        name = self._free_coder_name(name)
+        with self.conn:
+            coder_id = self.conn.execute("INSERT INTO coders (name) VALUES (?)", (name,)).lastrowid
+            self.conn.execute("UPDATE themes SET keep=1")
+        return coder_id
+
+    def rename_coder(self, coder_id, name):
+        name = self._free_coder_name(name, coder_id)
+        with self.conn:
+            self.conn.execute("UPDATE coders SET name=? WHERE id=?", (name, coder_id))
+
+    def _free_coder_name(self, name, coder_id=None):
+        name = " ".join((name or "").split())
+        if not name:
+            raise ValueError(tr("Indiquez un nom."))
+        if any(r["name"].casefold() == name.casefold() and r["id"] != coder_id for r in self.get_coders()):
+            raise ValueError(trf("« {0} » existe déjà dans ce projet.", name))
+        return name
+
+    def coder_code_counts(self):
+        """{coder_id: nombre de codages}, quels que soient les codages affichés."""
+        out = {c["id"]: 0 for c in self.get_coders()}
+        for table in ("codes", "video_codes"):
+            for r in self.conn.execute(f"SELECT coder_id, COUNT(*) AS n FROM {table} GROUP BY coder_id"):
+                out[r["coder_id"]] += r["n"]
+        return out
+
+    def remove_coder(self, coder_id):
+        """Retire une personne et tous ses codages (le projet garde toujours au moins une personne)."""
+        if len(self.get_coders()) < 2:
+            raise ValueError(tr("Un projet garde toujours au moins une personne."))
+        with self.conn:
+            self.conn.execute("DELETE FROM coders WHERE id=?", (coder_id,))
+            self._prune_themes()
+
+    def comparison_codes(self, doc_id):
+        """Codages de toutes les personnes dans un document : [{coder_id, name, start, end}]."""
+        rows = self.conn.execute(
+            "SELECT c.coder_id, t.path AS name, c.start_pos AS start, c.end_pos AS end FROM codes c "
+            "JOIN themes t ON t.id=c.theme_id WHERE c.doc_id=? UNION ALL "
+            "SELECT v.coder_id, t.path, v.timestamp, v.end_ms FROM video_codes v "
+            "JOIN themes t ON t.id=v.theme_id WHERE v.doc_id=?", (doc_id, doc_id)).fetchall()
+        return [dict(r) for r in rows]
+
+    # ---- copie à coder et retour des codages
+    def export_coding_copy(self, path, coder_name):
+        """Crée à `path` un projet pour une deuxième personne : mêmes documents, verbatims et livre de codes, sans
+        aucun codage, mémo, résultat, référence ni journal."""
+        if os.path.exists(path) and os.path.samefile(path, self.path):
+            raise ValueError(tr("Choisissez un autre fichier que le projet ouvert."))
+        partial = path + ".partiel"
+        if os.path.exists(partial):
+            os.remove(partial)
+        copy = DatabaseManager(partial)
+        try:
+            copy.rename_coder(copy.active_coder(), coder_name)
+            with copy.conn:
+                copy.conn.execute("PRAGMA defer_foreign_keys = ON")
+                for table, cols in (("documents", "id, name, kind, content, media_path, content_sha256, source_id, imported_at"),
+                                    ("transcript_segments", "id, doc_id, start_ms, end_ms, text"),
+                                    ("themes", "id, path"), ("theme_colors", "path, color")):
+                    marks = ", ".join("?" * len(cols.split(",")))
+                    copy.conn.executemany(f"INSERT INTO {table} ({cols}) VALUES ({marks})",
+                                          [tuple(r) for r in self.conn.execute(f"SELECT {cols} FROM {table}")])
+                copy.conn.execute("UPDATE themes SET keep=1")
+                copy.conn.execute("INSERT OR REPLACE INTO metadata (key, value) VALUES ('modules', ?)",
+                                  (json.dumps(["qual"]),))
+        except BaseException:
+            copy.close()
+            os.remove(partial)
+            raise
+        copy.close()
+        os.replace(partial, path)
+
+    def match_documents(self, other):
+        """Associe les documents d'une copie codée à ceux du projet.
+
+        Texte : le contenu doit être identique, sinon les positions n'auraient plus le même sens. Média : même type et
+        même nom (à confirmer par l'utilisateur). Seuls les documents codés dans la copie, ou présents dans les deux,
+        sont listés. Retourne (texts, media, unmatched) : {id copie: id projet}, {…}, [(nom, raison)]."""
+        mine = self.conn.execute("SELECT id, name, kind, content_sha256 FROM documents").fetchall()
+        coded = {r[0] for r in other.conn.execute("SELECT doc_id FROM codes UNION SELECT doc_id FROM video_codes")}
+        texts, media, unmatched, used = {}, {}, [], set()
+        for d in other.conn.execute("SELECT id, name, kind, content_sha256 FROM documents").fetchall():
+            if d["kind"] == "text":
+                found = [m for m in mine if m["kind"] == "text" and m["content_sha256"] == d["content_sha256"]]
+            else:
+                found = [m for m in mine if m["kind"] == d["kind"] and m["name"].casefold() == d["name"].casefold()]
+            found = sorted((m for m in found if m["id"] not in used), key=lambda m: (m["id"] != d["id"], m["name"] != d["name"]))
+            if found:
+                used.add(found[0]["id"])
+                (texts if d["kind"] == "text" else media)[d["id"]] = found[0]["id"]
+            elif d["id"] in coded:
+                same_name = any(m["name"] == d["name"] and m["kind"] == d["kind"] for m in mine)
+                unmatched.append((d["name"], tr("le texte est différent de celui du projet") if same_name
+                                  else tr("document absent du projet")))
+        return texts, media, unmatched
+
+    def import_codings(self, other, other_coder, name, doc_map, replace_coder=None) -> tuple:
+        """Copie les codages d'une personne d'un autre projet, sous `name`. `replace_coder` : remplace d'abord les
+        codages de cette personne dans les mêmes documents (retour d'une copie mise à jour).
+        Retourne (coder_id, nombre de codages importés)."""
+        rows = [r for r in other.conn.execute("SELECT c.*, t.path FROM codes c JOIN themes t ON t.id=c.theme_id "
+                                              "WHERE c.coder_id=?", (other_coder,)) if r["doc_id"] in doc_map]
+        vrows = [r for r in other.conn.execute("SELECT v.*, t.path FROM video_codes v JOIN themes t ON t.id=v.theme_id "
+                                               "WHERE v.coder_id=?", (other_coder,)) if r["doc_id"] in doc_map]
+        colors = other.get_theme_colors()
+        coder_id = replace_coder if replace_coder is not None else self.add_coder(name)
+        with self.conn:
+            if replace_coder is not None:
+                for table in ("codes", "video_codes"):
+                    self.conn.executemany(f"DELETE FROM {table} WHERE coder_id=? AND doc_id=?",
+                                          [(coder_id, d) for d in doc_map.values()])
+            for r in rows:
+                self.conn.execute(
+                    "INSERT INTO codes (doc_id, theme_id, start_pos, end_pos, segment, origin, created_at, coder_id) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (doc_map[r["doc_id"]], self._theme_id(r["path"]), r["start_pos"], r["end_pos"], r["segment"],
+                     r["origin"], r["created_at"], coder_id))
+            for r in vrows:
+                self.conn.execute(
+                    "INSERT INTO video_codes (doc_id, theme_id, note, timestamp, end_ms, drawing_data, created_at, "
+                    "coder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    (doc_map[r["doc_id"]], self._theme_id(r["path"]), r["note"], r["timestamp"], r["end_ms"],
+                     r["drawing_data"], r["created_at"], coder_id))
+            self.conn.execute("UPDATE themes SET keep=1")
+            for path in {r["path"] for r in rows + vrows} & set(colors):
+                self.conn.execute("INSERT OR IGNORE INTO theme_colors (path, color) VALUES (?, ?)", (path, colors[path]))
+        return coder_id, len(rows) + len(vrows)
+
+    # ---- copie anonymisée
+    # Tables ajoutées seulement si l'utilisateur le demande : leur contenu n'est pas relu par l'anonymisation.
+    EXTRA_TABLES = {"data": ("quant_datasets", "quant_outputs", "eeg_recordings", "eye_recordings", "physio_recordings",
+                             "rct_trials", "rct_slots", "rct_log"),
+                    "bibliography": ("bibliography",)}
+
+    def anonymizable_fields(self):
+        """Tous les textes relus : [(champ, libellé, texte)], champ = (type, identifiant)."""
+        out = []
+        for d in self.get_documents():
+            out.append((("doc_name", d["id"]), trf("Nom du document « {0} »", d["name"]), d["name"]))
+            if d["kind"] == "text":
+                out.append((("doc", d["id"]), d["name"], d["content"] or ""))
+        sources = (
+            ("segment", tr("Extrait sans position"), "SELECT id, segment FROM codes WHERE start_pos IS NULL"),
+            ("note", tr("Note d'annotation"), "SELECT id, note FROM video_codes WHERE COALESCE(note, '')<>''"),
+            ("track", tr("Nom d'une piste de suivi"), "SELECT id, label FROM video_tracks"),
+            ("group", tr("Groupe de caméras"), "SELECT id, name FROM media_groups"),
+            ("memo_title", tr("Titre de mémo"), "SELECT id, title FROM memos WHERE title<>''"),
+            ("memo", tr("Mémo"), "SELECT id, content FROM memos WHERE content<>''"),
+            ("theme", tr("Thème"), "SELECT id, path FROM themes"),
+            ("coder", tr("Personne qui code"), "SELECT id, name FROM coders"))
+        for kind, label, sql in sources:
+            out += [((kind, r[0]), label, r[1]) for r in self.conn.execute(sql + " ORDER BY 1")]
+        return out
+
+    def export_anonymized(self, path, replacer, extras=()):
+        """Crée à `path` une copie où chaque terme accepté est remplacé. L'original n'est pas modifié.
+
+        La copie est écrite dans un fichier neuf (aucun reste de l'original dans les pages libres), sans les liens
+        vers les médias. Les codages suivent leur passage. `extras` : clés d'EXTRA_TABLES à recopier telles quelles."""
+        if os.path.exists(path) and os.path.samefile(path, self.path):
+            raise ValueError(tr("Choisissez un autre fichier que le projet ouvert."))
+
+        def new(field, text):
+            return None if text is None else replacer.apply(field, text)[0]
+
+        partial = path + ".partiel"
+        if os.path.exists(partial):
+            os.remove(partial)
+        copy = DatabaseManager(partial)
+        src = self.conn
+        try:
+            with copy.conn:
+                put = copy.conn.execute
+                put("PRAGMA defer_foreign_keys = ON")
+                put("DELETE FROM coders")
+                names = set()
+                for r in src.execute("SELECT id, name, created_at FROM coders ORDER BY id"):
+                    base = name = new(("coder", r["id"]), r["name"])
+                    n = 2
+                    while name in names:
+                        name, n = f"{base} ({n})", n + 1
+                    names.add(name)
+                    put("INSERT INTO coders (id, name, created_at) VALUES (?, ?, ?)", (r["id"], name, r["created_at"]))
+
+                maps, texts = {}, {}
+                for d in src.execute("SELECT id, name, kind, content, source_id FROM documents"):
+                    content = None
+                    if d["kind"] == "text":
+                        content, maps[d["id"]] = replacer.apply(("doc", d["id"]), d["content"] or "")
+                        texts[d["id"]] = content.encode("utf-16-le")
+                    put("INSERT INTO documents (id, name, kind, content, media_path, content_sha256, source_id) "
+                        "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        (d["id"], new(("doc_name", d["id"]), d["name"]), d["kind"], content,
+                         None if d["kind"] == "text" else "", _sha(content), d["source_id"]))
+                for r in src.execute("SELECT id, doc_id, start_ms, end_ms, text FROM transcript_segments"):
+                    put("INSERT INTO transcript_segments VALUES (?, ?, ?, ?, ?)",
+                        (r["id"], r["doc_id"], r["start_ms"], r["end_ms"], new(("line", r["id"]), r["text"])))
+
+                theme_ids, paths = {}, {}
+                for r in src.execute("SELECT id, path, keep FROM themes ORDER BY id"):
+                    target = new(("theme", r["id"]), r["path"]).strip().strip("/") or UNTHEMED
+                    paths[r["path"]] = target
+                    if target in theme_ids.values():          # deux thèmes devenus identiques : réunis
+                        same = next(k for k, v in theme_ids.items() if v == target)
+                        theme_ids[r["id"]] = target
+                        put("UPDATE themes SET keep=MAX(keep, ?) WHERE id=?", (r["keep"], same))
+                    else:
+                        theme_ids[r["id"]] = target
+                        put("INSERT INTO themes (id, path, keep) VALUES (?, ?, ?)", (r["id"], target, r["keep"]))
+                final = {k: copy.conn.execute("SELECT id FROM themes WHERE path=?", (v,)).fetchone()[0]
+                         for k, v in theme_ids.items()}
+                for r in src.execute("SELECT path, color FROM theme_colors"):
+                    target = paths.get(r["path"]) or new(("color", r["path"]), r["path"])
+                    put("INSERT OR IGNORE INTO theme_colors (path, color) VALUES (?, ?)", (target, r["color"]))
+
+                for r in src.execute("SELECT * FROM codes"):
+                    start, end, segment = r["start_pos"], r["end_pos"], r["segment"]
+                    if start is None:
+                        segment = new(("segment", r["id"]), segment)
+                    else:
+                        start, end = maps[r["doc_id"]].start(start), maps[r["doc_id"]].end(end)
+                        segment = texts[r["doc_id"]][2 * start:2 * end].decode("utf-16-le", "replace")
+                    put("INSERT INTO codes (id, doc_id, theme_id, start_pos, end_pos, segment, origin, created_at, "
+                        "coder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (r["id"], r["doc_id"], final[r["theme_id"]], start, end, segment, r["origin"], r["created_at"],
+                         r["coder_id"]))
+                for r in src.execute("SELECT * FROM video_codes"):
+                    put("INSERT INTO video_codes (id, doc_id, theme_id, note, timestamp, end_ms, drawing_data, "
+                        "created_at, coder_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (r["id"], r["doc_id"], final[r["theme_id"]], new(("note", r["id"]), r["note"]), r["timestamp"],
+                         r["end_ms"], r["drawing_data"], r["created_at"], r["coder_id"]))
+                for r in src.execute("SELECT * FROM video_tracks"):
+                    put("INSERT INTO video_tracks (id, doc_id, label, method, color, start_ms, end_ms, data_json, "
+                        "created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        (r["id"], r["doc_id"], new(("track", r["id"]), r["label"]), r["method"], r["color"],
+                         r["start_ms"], r["end_ms"], r["data_json"], r["created_at"]))
+                for r in src.execute("SELECT id, name FROM media_groups"):
+                    put("INSERT INTO media_groups (id, name) VALUES (?, ?)", (r["id"], new(("group", r["id"]), r["name"])))
+                for r in src.execute("SELECT group_id, doc_id, position, offset_ms, confidence FROM media_group_members"):
+                    put("INSERT INTO media_group_members (group_id, doc_id, position, offset_ms, confidence) "
+                        "VALUES (?, ?, ?, ?, ?)", tuple(r))
+                for r in src.execute("SELECT id, title, content, updated_at FROM memos"):
+                    put("INSERT INTO memos (id, title, content, updated_at) VALUES (?, ?, ?, ?)",
+                        (r["id"], new(("memo_title", r["id"]), r["title"]), new(("memo", r["id"]), r["content"]),
+                         r["updated_at"]))
+                for key in extras:
+                    for table in self.EXTRA_TABLES[key]:
+                        cols = [c for c in (r[1] for r in src.execute(f"PRAGMA table_info({table})"))
+                                if c in copy._columns(table)]
+                        copy.conn.executemany(
+                            f"INSERT INTO {table} ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
+                            [tuple(r) for r in src.execute(f"SELECT {', '.join(cols)} FROM {table}")])
+                keep = [self.ACTIVE_CODER_KEY, self.CODER_VIEW_KEY, "modules"]
+                keep += ["multimodal_sessions"] if "data" in extras else []
+                for key in keep:
+                    if self.get_metadata(key) is not None:
+                        put("INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)", (key, self.get_metadata(key)))
+                put("INSERT OR REPLACE INTO metadata (key, value) VALUES ('anonymized', '1')")
+        except BaseException:
+            copy.close()
+            os.remove(partial)
+            raise
+        copy.close()
+        os.replace(partial, path)
+
+    def is_anonymized(self) -> bool:
+        return self.get_metadata("anonymized") == "1"
+
+    def set_media_path(self, doc_id, path):
+        """Nouvel emplacement d'un média (projet ouvert sur un autre ordinateur, fichier déplacé)."""
+        self.conn.execute("UPDATE documents SET media_path=? WHERE id=? AND kind<>'text'", (path, doc_id))
+        self.conn.commit()
+
+    def forget_theme(self, path) -> bool:
+        """Retire du livre de codes un thème (et ses sous-thèmes) que personne n'utilise ; False s'il est utilisé."""
+        where = "(path=? OR path LIKE ? ESCAPE '\\')"
+        params = (path, _like_escape(path) + "/%")
+        if self.conn.execute(f"SELECT 1 FROM themes WHERE {where} AND (id IN (SELECT theme_id FROM codes) OR "
+                             "id IN (SELECT theme_id FROM video_codes)) LIMIT 1", params).fetchone():
+            return False
+        with self.conn:
+            self.conn.execute(f"DELETE FROM themes WHERE {where}", params)
+        return True
+
+    def show_all_coders(self) -> bool:
+        return self.get_metadata(self.CODER_VIEW_KEY) == "all"
+
+    def set_show_all_coders(self, on):
+        self.set_metadata(self.CODER_VIEW_KEY, "all" if on else "own")
+
+    def _seen(self, alias):
+        """Condition SQL limitant les codages à ceux que l'on regarde : les siens, ou ceux de tout le monde.
+        Le réglage est lu dans le projet : il vaut aussi pour les connexions du serveur local (assistant IA)."""
+        return "1" if self.show_all_coders() else f"{alias}.coder_id={self.active_coder()}"
+
     # ------------------------------------------------------------------ métadonnées
     def set_metadata(self, key, value):
         self.conn.execute("INSERT OR REPLACE INTO metadata (key, value) VALUES (?, ?)", (key, value))
@@ -498,13 +883,14 @@ class DatabaseManager:
         return self.conn.execute("SELECT id FROM themes WHERE path=?", (path,)).fetchone()["id"]
 
     def _prune_themes(self):
-        """Retire les thèmes qui ne codent plus rien (l'arbre n'affiche que les thèmes utilisés)."""
-        self.conn.execute("DELETE FROM themes WHERE id NOT IN (SELECT theme_id FROM codes) "
+        """Retire les thèmes qui ne codent plus rien, pour personne, sauf ceux du livre de codes commun (keep)."""
+        self.conn.execute("DELETE FROM themes WHERE keep=0 AND id NOT IN (SELECT theme_id FROM codes) "
                           "AND id NOT IN (SELECT theme_id FROM video_codes)")
 
     def get_theme_names(self):
         rows = self.conn.execute(
-            "SELECT path FROM themes WHERE id IN (SELECT theme_id FROM codes UNION SELECT theme_id FROM video_codes)"
+            f"SELECT path FROM themes WHERE keep=1 OR id IN (SELECT c.theme_id FROM codes c WHERE {self._seen('c')} "
+            f"UNION SELECT v.theme_id FROM video_codes v WHERE {self._seen('v')})"
         ).fetchall()
         return sorted({r["path"] for r in rows}, key=str.casefold)
 
@@ -521,7 +907,8 @@ class DatabaseManager:
                 self.conn.execute("DELETE FROM theme_colors WHERE path=?", (path,))
 
     def get_video_theme_names(self):
-        rows = self.conn.execute("SELECT DISTINCT t.path FROM video_codes v JOIN themes t ON t.id=v.theme_id").fetchall()
+        rows = self.conn.execute("SELECT DISTINCT t.path FROM video_codes v JOIN themes t ON t.id=v.theme_id "
+                                 f"WHERE {self._seen('v')}").fetchall()
         return {r["path"] for r in rows}
 
     def rename_theme_tree(self, old_path, new_path):
@@ -538,6 +925,8 @@ class DatabaseManager:
                 if existing:
                     for table in ("codes", "video_codes"):
                         self.conn.execute(f"UPDATE {table} SET theme_id=? WHERE theme_id=?", (existing["id"], r["id"]))
+                    self.conn.execute("UPDATE themes SET keep=MAX(keep, (SELECT keep FROM themes WHERE id=?)) "
+                                      "WHERE id=?", (r["id"], existing["id"]))
                     self.conn.execute("DELETE FROM themes WHERE id=?", (r["id"],))
                 else:
                     self.conn.execute("UPDATE themes SET path=? WHERE id=?", (target, r["id"]))
@@ -556,30 +945,31 @@ class DatabaseManager:
             params.append(doc_id)
         text = self.conn.execute(
             f"SELECT {_CODE_COLS}, d.name AS doc_name FROM codes c JOIN themes t ON t.id=c.theme_id "
-            f"JOIN documents d ON d.id=c.doc_id WHERE {where}" + (" AND c.doc_id=?" if doc_id is not None else "") +
+            f"JOIN documents d ON d.id=c.doc_id WHERE {self._seen('c')} AND {where}" + (" AND c.doc_id=?" if doc_id is not None else "") +
             " ORDER BY d.name, c.start_pos IS NULL, c.start_pos, c.id", params).fetchall()
         media = self.conn.execute(
             f"SELECT {_VCODE_COLS}, d.name AS doc_name FROM video_codes v JOIN themes t ON t.id=v.theme_id "
-            f"JOIN documents d ON d.id=v.doc_id WHERE {where}" + (" AND v.doc_id=?" if doc_id is not None else "") +
+            f"JOIN documents d ON d.id=v.doc_id WHERE {self._seen('v')} AND {where}" + (" AND v.doc_id=?" if doc_id is not None else "") +
             " ORDER BY d.name, v.timestamp", params).fetchall()
         return {"text": text, "media": media}
 
     def theme_code_counts(self):
         """[(chemin du thème, nb d'extraits texte, nb d'annotations média, nb de documents)] pour tous les thèmes."""
+        c, v = self._seen("c"), self._seen("v")
         return self.conn.execute(
-            "SELECT t.path AS path, "
-            "(SELECT COUNT(*) FROM codes c WHERE c.theme_id=t.id) AS n_text, "
-            "(SELECT COUNT(*) FROM video_codes v WHERE v.theme_id=t.id) AS n_media, "
-            "(SELECT COUNT(DISTINCT x.doc_id) FROM (SELECT doc_id FROM codes WHERE theme_id=t.id UNION ALL "
-            " SELECT doc_id FROM video_codes WHERE theme_id=t.id) x) AS n_docs "
-            "FROM themes t ORDER BY t.path").fetchall()
+            "SELECT * FROM (SELECT t.path AS path, "
+            f"(SELECT COUNT(*) FROM codes c WHERE c.theme_id=t.id AND {c}) AS n_text, "
+            f"(SELECT COUNT(*) FROM video_codes v WHERE v.theme_id=t.id AND {v}) AS n_media, "
+            f"(SELECT COUNT(DISTINCT x.doc_id) FROM (SELECT c.doc_id FROM codes c WHERE c.theme_id=t.id AND {c} "
+            f" UNION ALL SELECT v.doc_id FROM video_codes v WHERE v.theme_id=t.id AND {v}) x) AS n_docs, "
+            "t.keep AS keep FROM themes t) WHERE keep=1 OR n_docs>0 ORDER BY path").fetchall()
 
     def document_code_counts(self):
         """{doc_id: (nb d'extraits texte, nb d'annotations média)}."""
         out = {}
-        for r in self.conn.execute("SELECT doc_id, COUNT(*) AS n FROM codes GROUP BY doc_id"):
+        for r in self.conn.execute(f"SELECT c.doc_id, COUNT(*) AS n FROM codes c WHERE {self._seen('c')} GROUP BY c.doc_id"):
             out[r["doc_id"]] = [r["n"], 0]
-        for r in self.conn.execute("SELECT doc_id, COUNT(*) AS n FROM video_codes GROUP BY doc_id"):
+        for r in self.conn.execute(f"SELECT v.doc_id, COUNT(*) AS n FROM video_codes v WHERE {self._seen('v')} GROUP BY v.doc_id"):
             out.setdefault(r["doc_id"], [0, 0])[1] = r["n"]
         return out
 
@@ -595,8 +985,9 @@ class DatabaseManager:
         """{thème racine: {doc_id, ...}} pour la matrice de co-occurrence."""
         result = {}
         rows = self.conn.execute(
-            "SELECT c.doc_id, t.path FROM codes c JOIN themes t ON t.id=c.theme_id "
-            "UNION SELECT v.doc_id, t.path FROM video_codes v JOIN themes t ON t.id=v.theme_id").fetchall()
+            f"SELECT c.doc_id, t.path FROM codes c JOIN themes t ON t.id=c.theme_id WHERE {self._seen('c')} "
+            f"UNION SELECT v.doc_id, t.path FROM video_codes v JOIN themes t ON t.id=v.theme_id "
+            f"WHERE {self._seen('v')}").fetchall()
         for r in rows:
             root = r["path"].split("/")[0]
             if root:
@@ -613,15 +1004,16 @@ class DatabaseManager:
             start_pos, end_pos, _ = anchor_segment(doc["content"] if doc else "", segment)
         with self.conn:
             cur = self.conn.execute(
-                "INSERT INTO codes (doc_id, theme_id, start_pos, end_pos, segment, origin) VALUES (?, ?, ?, ?, ?, ?)",
-                (doc_id, self._theme_id(theme), start_pos, end_pos, segment, origin))
+                "INSERT INTO codes (doc_id, theme_id, start_pos, end_pos, segment, origin, coder_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (doc_id, self._theme_id(theme), start_pos, end_pos, segment, origin, self.active_coder()))
         return cur.lastrowid
 
     def code_exists(self, doc_id, theme, segment, start_pos=None) -> bool:
-        """Le même thème code-t-il déjà cet extrait (à cette position si elle est donnée) ?"""
+        """La personne active a-t-elle déjà codé cet extrait avec ce thème (à cette position si elle est donnée) ?"""
         segment = normalise_text(segment).strip()
-        sql = "SELECT 1 FROM codes c JOIN themes t ON t.id=c.theme_id WHERE c.doc_id=? AND t.path=? AND c.segment=?"
-        params = [doc_id, (theme or "").strip().strip("/"), segment]
+        sql = "SELECT 1 FROM codes c JOIN themes t ON t.id=c.theme_id WHERE c.doc_id=? AND t.path=? AND c.segment=? AND c.coder_id=?"
+        params = [doc_id, (theme or "").strip().strip("/"), segment, self.active_coder()]
         if start_pos is not None:
             sql += " AND (c.start_pos=? OR c.start_pos IS NULL)"
             params.append(start_pos)
@@ -629,8 +1021,12 @@ class DatabaseManager:
 
     def get_codes(self, doc_id):
         return self.conn.execute(
-            f"SELECT {_CODE_COLS} FROM codes c JOIN themes t ON t.id=c.theme_id WHERE c.doc_id=? "
+            f"SELECT {_CODE_COLS} FROM codes c JOIN themes t ON t.id=c.theme_id WHERE {self._seen('c')} AND c.doc_id=? "
             "ORDER BY c.start_pos IS NULL, c.start_pos, c.id", (doc_id,)).fetchall()
+
+    def get_code(self, code_id):
+        return self.conn.execute(f"SELECT {_CODE_COLS} FROM codes c JOIN themes t ON t.id=c.theme_id WHERE c.id=?",
+                                 (code_id,)).fetchone()
 
     def delete_code(self, code_id):
         with self.conn:
@@ -644,9 +1040,9 @@ class DatabaseManager:
         end = int(end_ms) if end_ms is not None and int(end_ms) > start else None
         with self.conn:
             cur = self.conn.execute(
-                "INSERT INTO video_codes (doc_id, theme_id, note, timestamp, end_ms, drawing_data) "
-                "VALUES (?, ?, ?, ?, ?, ?)",
-                (doc_id, self._theme_id(theme), note, start, end, drawing_data or None))
+                "INSERT INTO video_codes (doc_id, theme_id, note, timestamp, end_ms, drawing_data, coder_id) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                (doc_id, self._theme_id(theme), note, start, end, drawing_data or None, self.active_coder()))
         return cur.lastrowid
 
     def update_video_code_span(self, note_id, timestamp, end_ms=None):
@@ -665,7 +1061,7 @@ class DatabaseManager:
     def get_video_codes(self, doc_id):
         return self.conn.execute(
             f"SELECT {_VCODE_COLS} FROM video_codes v JOIN themes t ON t.id=v.theme_id "
-            "WHERE v.doc_id=? ORDER BY v.timestamp, v.id", (doc_id,)).fetchall()
+            f"WHERE {self._seen('v')} AND v.doc_id=? ORDER BY v.timestamp, v.id", (doc_id,)).fetchall()
 
     def get_video_code(self, note_id):
         return self.conn.execute(
@@ -1079,8 +1475,8 @@ class DatabaseManager:
         return int(self.conn.execute("SELECT COUNT(*) AS n FROM documents").fetchone()["n"])
 
     def count_codes(self) -> int:
-        a = self.conn.execute("SELECT COUNT(*) AS n FROM codes").fetchone()["n"]
-        b = self.conn.execute("SELECT COUNT(*) AS n FROM video_codes").fetchone()["n"]
+        a = self.conn.execute(f"SELECT COUNT(*) AS n FROM codes c WHERE {self._seen('c')}").fetchone()["n"]
+        b = self.conn.execute(f"SELECT COUNT(*) AS n FROM video_codes v WHERE {self._seen('v')}").fetchone()["n"]
         return int(a) + int(b)
 
     def count_memos(self) -> int:

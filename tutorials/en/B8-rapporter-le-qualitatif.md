@@ -39,6 +39,13 @@ check: new_memos 1
 
 Create a memo `Results – theme 1` and write a paragraph: the theme's name, definition, analysis, one or two short excerpts in quotation marks with the pseudonym, and the nuance brought by a divergent case.
 
+## Step: Create a report
+target: arbre
+
+Open **File › 📄 Create a report…**. Tick the codebook and, under “Excerpts”, the two or three excerpts you chose, then save as Word. The report brings together numbered APA-style tables and the source of each excerpt; the analysis is still yours to write.
+
+If the project is not an anonymized copy, OgmaLab warns you before exporting excerpts (lesson B10).
+
 ## Step: Ask the tutor for feedback
 target: tuteur
 

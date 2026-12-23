@@ -3,8 +3,8 @@
 # Whisper / PyTorch are left out (several GB): transcription is available when running from source.
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
-datas = [("translations", "translations"), ("tutorials", "tutorials"), ("browser_connector", "browser_connector")]
-for pkg in ("mne", "factor_analyzer", "statsmodels", "flask", "imageio_ffmpeg", "pywt"):
+datas = [("translations", "translations"), ("tutorials", "tutorials"), ("browser_connector", "browser_connector"), ("models", "models")]
+for pkg in ("mne", "factor_analyzer", "statsmodels", "flask", "imageio_ffmpeg", "pywt", "fr_core_news_md", "en_core_web_md"):
     datas += collect_data_files(pkg)
 
 hiddenimports = (collect_submodules("mne") + collect_submodules("statsmodels") + collect_submodules("patsy")
@@ -13,7 +13,9 @@ hiddenimports = (collect_submodules("mne") + collect_submodules("statsmodels") +
                     "pyreadstat", "openpyxl", "flask_cors", "docx", "fitz", "pymupdf", "cv2", "imageio_ffmpeg",
                     "video_track", "video_sync", "multicam_window", "transcript", "web_capture",
                     "connector_window", "mcp_tools", "mcp_window", "physio_core", "physio_window", "multimodal_core",
-                    "multimodal_window"])
+                    "multimodal_window", "agreement", "agreement_window", "anonymize", "anonymize_window", "face_blur",
+                    "face_window", "reports", "report_window", "fr_core_news_md", "en_core_web_md", "spacy.lang.fr",
+                    "spacy.lang.en", "cryptography.fernet"])
 
 excludes = ["torch", "torchvision", "torchaudio", "whisper", "triton", "tensorflow", "IPython", "jupyter",
             "notebook", "PyQt5", "PyQt6", "tkinter", "pytest", "numba", "llvmlite", "tiktoken"]
@@ -38,7 +40,9 @@ from importlib import metadata
 DIST_DIR = os.path.join(DISTPATH, "OgmaLab")
 BUNDLED = ["opencv-contrib-python", "imageio-ffmpeg", "PySide6", "shiboken6", "PyMuPDF", "numpy", "pandas", "scipy", "statsmodels", "patsy", "matplotlib",
            "scikit-learn", "factor_analyzer", "mne", "neurokit2", "PyWavelets", "pyreadstat", "openpyxl", "python-docx", "requests", "flask",
-           "flask-cors", "werkzeug"]
+           "flask-cors", "werkzeug", "spacy", "fr_core_news_md", "en_core_web_md", "thinc", "blis", "cymem", "preshed",
+           "murmurhash", "srsly", "catalogue", "confection", "wasabi", "weasel", "spacy-legacy", "spacy-loggers",
+           "smart_open", "cloudpathlib", "cryptography", "cffi"]
 shutil.copyfile("LICENSE", os.path.join(DIST_DIR, "LICENSE.txt"))
 shutil.copyfile(os.path.join(DISTPATH, "ogmalab-mcp.exe"), os.path.join(DIST_DIR, "ogmalab-mcp.exe"))
 shutil.copyfile("AI-ASSISTANT-ACCESS.md", os.path.join(DIST_DIR, "AI-ASSISTANT-ACCESS.md"))
@@ -52,7 +56,10 @@ lines = ["OgmaLab – third-party notices",
          "This Windows build bundles the Python runtime and the libraries below. Each keeps its own license; the",
          "license files are in the 'licenses' folder. PyMuPDF is licensed under the GNU AGPL v3.0 and PySide6 (Qt)",
          "under the GNU LGPL v3.0; their source code is available from https://github.com/pymupdf/PyMuPDF and",
-         "https://code.qt.io/. The complete source code of OgmaLab is available at the address above.",
+         "https://code.qt.io/. factor_analyzer (factor analysis) is licensed under the GNU GPL v2.0 or later; source:",
+         "https://github.com/EducationalTestingService/factor_analyzer. The French language model fr_core_news_md is",
+         "licensed under the LGPL-LR; source: https://github.com/explosion/spacy-models. The face detection model",
+         "YuNet (Shiqi Yu, OpenCV Zoo) is under the MIT License (licenses/YuNet). The complete source code of OgmaLab is available at the address above.",
          "",
          f"- Python {sys.version.split()[0]}: Python Software Foundation License"]
 py_lic = os.path.join(sys.base_prefix, "LICENSE.txt")
@@ -85,9 +92,11 @@ import imageio_ffmpeg
 _ff = imageio_ffmpeg.get_ffmpeg_exe()
 lines += ["",
           f"- ffmpeg program ({os.path.basename(_ff)}, shipped by imageio-ffmpeg): GNU GPL v3.0. OgmaLab runs it as a",
-          "  separate program to read the sound of videos. Source code: https://ffmpeg.org/download.html and",
+          "  separate program to read and write videos. Source code: https://ffmpeg.org/download.html and",
           "  https://www.gyan.dev/ffmpeg/builds/ (build used by imageio-ffmpeg)."]
 os.makedirs(os.path.join(lic_dir, "ffmpeg"), exist_ok=True)
+os.makedirs(os.path.join(lic_dir, "YuNet"), exist_ok=True)
+shutil.copyfile(os.path.join("models", "LICENSE-YuNet.txt"), os.path.join(lic_dir, "YuNet", "LICENSE.txt"))
 shutil.copyfile(os.path.join("installer", "licenses", "GPL-3.0.txt"), os.path.join(lic_dir, "ffmpeg", "GPL-3.0.txt"))
 with open(os.path.join(DIST_DIR, "THIRD-PARTY-NOTICES.txt"), "w", encoding="utf-8") as fh:
     fh.write("\n".join(lines) + "\n")

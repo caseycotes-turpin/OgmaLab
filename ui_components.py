@@ -79,6 +79,7 @@ class ProjectTreeWidget(QTreeWidget):
     colorRequested = Signal(str)           # choisir la couleur d'un thème
     colorCleared = Signal(str)             # retirer la couleur d'un thème
     autoColorRequested = Signal()          # colorer automatiquement les thèmes
+    forgetRequested = Signal(str)          # retirer du livre de codes un thème inutilisé
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -157,6 +158,8 @@ class ProjectTreeWidget(QTreeWidget):
                 menu.addAction(tr("🎨 Couleur du thème…"), lambda: self.colorRequested.emit(path))
                 menu.addAction(tr("Retirer la couleur"), lambda: self.colorCleared.emit(path))
             menu.addAction(tr("🎨 Colorer automatiquement les thèmes sans couleur"), self.autoColorRequested.emit)
+            if kind == "theme":
+                menu.addAction(tr("Retirer ce thème inutilisé du livre de codes"), lambda: self.forgetRequested.emit(path))
             menu.exec(self.viewport().mapToGlobal(pos))
             return
         if kind != "doc":

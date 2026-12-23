@@ -35,6 +35,9 @@ from workers import APIServerWorker, AIWorker, CrossrefWorker, TrackWorker, Tran
 import quant_data as qd
 import video_track
 import connector_window
+import agreement_window
+import anonymize_window
+import report_window
 import mcp_window
 from quant_window import QuantWorkspace
 from eeg_window import EEGWorkspace
@@ -101,6 +104,7 @@ class MainWindow(QMainWindow):
         self._hidden_tracks = set()
         self._track_worker = None
         self.multicam = None
+        self.agreement = None              # fenêtre d'accord inter-codeurs
         self.mcp_suggestions = []          # suggestions de codage de l'assistant externe, en attente
         self.mcp_button = None
         self._undo_stack = []              # codages et annotations créés pendant la séance (Ctrl+Z)
@@ -145,6 +149,7 @@ class MainWindow(QMainWindow):
         self._start_api_server()
         self._start_update_check()
         self._report_migration()
+        self._report_upgrade()
         if start_tutorial:
             self.show_learning()
             if self.learning.lessons:
@@ -162,6 +167,16 @@ class MainWindow(QMainWindow):
         self.statusBar().showMessage(msg.split("\n")[0], 15000)
         if rep["codes_orphaned"]:
             QMessageBox.information(self, tr("Conversion du projet"), msg)
+
+    def _report_upgrade(self):
+        """Signale la conversion au format v4 (sauvegarde) ou l'attribution de codages ajoutés avec OgmaLab 1.2."""
+        if self.db.upgrade_backup:
+            self.statusBar().showMessage(trf("Projet converti au nouveau format. Sauvegarde de l'ancienne version : {0}",
+                                             self.db.upgrade_backup), 15000)
+        if self.db.adopted_codes:
+            QMessageBox.information(self, tr("Codages sans auteur"), trf(
+                "{0} codage(s) ajouté(s) avec une ancienne version d'OgmaLab n'avaient pas d'auteur. Ils ont été "
+                "attribués à « {1} ».", self.db.adopted_codes, self.db.get_coders()[0]["name"]))
 
     # ================================================================== construction UI
     def _build_central(self):
@@ -492,6 +507,7 @@ class MainWindow(QMainWindow):
         self.tree.colorRequested.connect(self.choose_theme_color)
         self.tree.colorCleared.connect(lambda p: self.set_theme_color(p, None))
         self.tree.autoColorRequested.connect(self.auto_color_themes)
+        self.tree.forgetRequested.connect(self.forget_theme)
         d_tree = QDockWidget(tr("Explorateur de projet"), self)
         d_tree.setWidget(self.tree)
         self.addDockWidget(Qt.LeftDockWidgetArea, d_tree)
@@ -559,14 +575,39 @@ class MainWindow(QMainWindow):
         a.setShortcut(QKeySequence("Ctrl+I"))
         m.addAction(a)
         m.addSeparator()
+        m.addAction(QAction(tr("📄 Créer un rapport…"), self, triggered=self.open_report))
+        m.addAction(QAction(tr("🕶 Anonymiser le projet (copie)…"), self, triggered=self.open_anonymize))
+        m.addAction(QAction(tr("🔑 Ouvrir une clé d'anonymisation…"), self,
+                            triggered=lambda: anonymize_window.open_key(self)))
+        m.addSeparator()
         m.addAction(QAction(tr("🤖 Assistant IA externe (MCP)…"), self, triggered=self.open_mcp_settings))
         m.addAction(QAction(tr("🤖 Suggestions de codage de l'assistant…"), self, triggered=self.open_mcp_suggestions))
         m.addSeparator()
         m.addAction(QAction(tr("Quitter"), self, triggered=self.close))
 
+        cod = self.menuBar().addMenu(tr("&Codage"))
+        self.coder_menu = cod.addMenu(tr("Qui code en ce moment"))
+        self.coder_group = QActionGroup(self)
+        self.act_all_coders = QAction(tr("Afficher les codages de tout le monde"), self, checkable=True)
+        self.act_all_coders.setToolTip(tr("Décoché, vous ne voyez que vos propres codages (codage en aveugle)."))
+        self.act_all_coders.triggered.connect(self.set_show_all_coders)
+        cod.addAction(self.act_all_coders)
+        cod.addSeparator()
+        cod.addAction(QAction(tr("Ajouter une personne…"), self, triggered=self.add_coder))
+        cod.addAction(QAction(tr("Changer le nom de la personne active…"), self, triggered=self.rename_active_coder))
+        cod.addAction(QAction(tr("Retirer une personne et ses codages…"), self, triggered=self.remove_coder))
+        cod.addSeparator()
+        cod.addAction(QAction(tr("📤 Préparer une copie à coder…"), self, triggered=self.export_coding_copy))
+        cod.addAction(QAction(tr("📥 Importer les codages d'une copie…"), self, triggered=self.import_codings))
+        cod.addAction(QAction(tr("🤝 Accord inter-codeurs…"), self, triggered=self.open_agreement))
+        self.coder_label = QLabel()
+        self.statusBar().addPermanentWidget(self.coder_label)
+        self.refresh_coders()
+
         vid = self.menuBar().addMenu(tr("&Vidéo"))
         vid.addAction(QAction(tr("🎯 Suivre un objet dans la vidéo ouverte…"), self, triggered=self.start_tracking))
         vid.addAction(QAction(tr("🎥 Multi-caméras synchronisées…"), self, triggered=self.open_multicam))
+        vid.addAction(QAction(tr("😶 Flouter les visages…"), self, triggered=self.open_face_blur))
 
         v = self.menuBar().addMenu(tr("Afficha&ge"))
         a = QAction(tr("🔍 Chercher un outil ou une commande…"), self, triggered=self.open_command_palette)
@@ -620,6 +661,172 @@ class MainWindow(QMainWindow):
         h.addAction(QAction(tr("Changer de niveau…"), self, triggered=self.change_level))
         h.addAction(QAction(tr("🧪 Créer un projet d'entraînement…"), self, triggered=self.create_practice_project))
         h.addAction(QAction(tr("Réinitialiser ma progression"), self, triggered=self.reset_progress))
+
+    # ================================================================== personnes qui codent
+    def refresh_coders(self):
+        coders, active, show_all = self.db.get_coders(), self.db.active_coder(), self.db.show_all_coders()
+        self.coder_menu.clear()
+        for act in self.coder_group.actions():
+            self.coder_group.removeAction(act)
+            act.deleteLater()
+        for c in coders:
+            act = QAction(c["name"], self, checkable=True)
+            act.setChecked(c["id"] == active)
+            act.triggered.connect(lambda _=False, i=c["id"]: self.switch_coder(i))
+            self.coder_group.addAction(act)
+            self.coder_menu.addAction(act)
+        self.act_all_coders.setChecked(show_all)
+        self.act_all_coders.setEnabled(len(coders) > 1)
+        text = trf("✍ {0}", self.db.coder_name(active))
+        if len(coders) > 1:
+            text += " · " + (tr("codages de tout le monde") if show_all else tr("vos codages seulement"))
+        self.coder_label.setText(text)
+
+    def _coding_view_changed(self):
+        """La personne active ou les codages visibles ont changé : tout ce qui affiche des codages est relu."""
+        self._undo_stack.clear()
+        self.refresh_coders()
+        self.refresh_all()
+        if self.current_doc_kind == "text":
+            self.apply_highlights()
+        if self._tr_doc_id is not None:
+            self.apply_highlights(self.tr_view, self._tr_doc_id)
+        self.video_view.clear_drawings()
+        self._shown_note_id = None
+        self.refresh_media_notes()
+        self.q_result.clear()
+        self.multimodal_workspace.reload_codes()
+
+    def switch_coder(self, coder_id):
+        """Change de personne ; ses codages seuls sont affichés, pour ne pas l'influencer."""
+        self.db.set_active_coder(coder_id)
+        self.db.set_show_all_coders(False)
+        self._coding_view_changed()
+
+    def set_show_all_coders(self, on):
+        self.db.set_show_all_coders(on)
+        self._coding_view_changed()
+
+    def add_coder(self):
+        name, ok = QInputDialog.getText(self, tr("Ajouter une personne"),
+                                        tr("Nom ou initiales de la personne qui va coder :"))
+        if not ok:
+            return
+        try:
+            coder_id = self.db.add_coder(name)
+        except ValueError as exc:
+            QMessageBox.warning(self, tr("Ajouter une personne"), str(exc))
+            return
+        self.switch_coder(coder_id)
+
+    def rename_active_coder(self):
+        coder_id = self.db.active_coder()
+        name, ok = QInputDialog.getText(self, tr("Changer le nom"), tr("Nom ou initiales :"),
+                                        text=self.db.coder_name(coder_id))
+        if not ok:
+            return
+        try:
+            self.db.rename_coder(coder_id, name)
+        except ValueError as exc:
+            QMessageBox.warning(self, tr("Changer le nom"), str(exc))
+            return
+        self._coding_view_changed()
+
+    def remove_coder(self):
+        coders, counts = self.db.get_coders(), self.db.coder_code_counts()
+        if len(coders) < 2:
+            QMessageBox.information(self, tr("Retirer une personne"), tr("Ce projet n'a qu'une seule personne."))
+            return
+        labels = [trf("{0} ({1} codage(s))", c["name"], counts[c["id"]]) for c in coders]
+        label, ok = QInputDialog.getItem(self, tr("Retirer une personne"), tr("Personne à retirer :"), labels, 0, False)
+        if not ok:
+            return
+        coder = coders[labels.index(label)]
+        if QMessageBox.warning(self, tr("Retirer une personne"), trf(
+                "Supprimer « {0} » et ses {1} codage(s) ? Cette action est définitive.", coder["name"], counts[coder["id"]]),
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                QMessageBox.StandardButton.Cancel) != QMessageBox.StandardButton.Yes:
+            return
+        self.db.remove_coder(coder["id"])
+        self._coding_view_changed()
+
+    def forget_theme(self, path):
+        if self.db.forget_theme(path):
+            self.refresh_tree()
+            self.refresh_theme_combos()
+        else:
+            QMessageBox.information(self, tr("Livre de codes"), trf(
+                "« {0} » est utilisé par au moins un codage (le vôtre ou celui d'une autre personne) : il reste dans le "
+                "livre de codes.", path))
+
+    def export_coding_copy(self):
+        agreement_window.export_coding_copy(self, self.db)
+
+    def import_codings(self):
+        if agreement_window.import_codings(self, self.db):
+            self._coding_view_changed()
+
+    def open_agreement(self):
+        if self.agreement is None:
+            self.agreement = agreement_window.AgreementWindow(self.db, self)
+            self.agreement.unitRequested.connect(self.open_unit)
+        self.agreement.reload()
+        self.agreement.show()
+        self.agreement.raise_()
+        self.agreement.activateWindow()
+
+    def open_unit(self, doc_id, start, end):
+        """Ouvre le passage (texte) ou l'instant (média) d'un désaccord."""
+        doc = self.db.get_document(doc_id)
+        if doc is None:
+            return
+        if doc["kind"] != "text":
+            self.open_media_time(doc_id, start)
+            return
+        self.open_document(doc_id)
+        cursor = self.editor.textCursor()
+        cursor.setPosition(start)
+        cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        self.editor.setTextCursor(cursor)
+        self.editor.ensureCursorVisible()
+
+    def open_face_blur(self):
+        """Vidéo ouverte, sinon un fichier au choix ; le résultat est toujours une nouvelle vidéo."""
+        title = tr("Flouter les visages")
+        if importlib.util.find_spec("cv2") is None:
+            QMessageBox.warning(self, title, tr("Le floutage des visages demande OpenCV (pip install "
+                                                "opencv-contrib-python)."))
+            return
+        doc = self.db.get_document(self.current_doc_id) if self.current_doc_id is not None else None
+        path = doc["media_path"] if doc and doc["kind"] == "video" else ""
+        if not path or not os.path.exists(path):
+            path, _ = QFileDialog.getOpenFileName(self, title, os.path.dirname(os.path.abspath(self.db_path)),
+                                                  tr("Médias") + " (" + " ".join(f"*{e}" for e in sorted(VIDEO_EXT)) + ")")
+            if not path:
+                return
+        self.player.pause()
+        import face_window
+        dlg = face_window.FaceBlurWindow(path, self.start_worker, self)
+        dlg.detect()
+        dlg.exec()
+
+    def open_report(self):
+        self.quant_workspace.flush()
+        report_window.ReportWindow(self.db, self.bib_style.currentText(), self).exec()
+
+    def open_anonymize(self):
+        if not self.db.get_documents() and not self.db.get_memos():
+            QMessageBox.information(self, tr("Anonymiser le projet"), tr("Ce projet ne contient aucun texte."))
+            return
+        anonymize_window.AnonymizeWindow(self.db, self.start_worker, self).exec()
+
+    def _may_change(self, row):
+        """Confirme avant de toucher au codage d'une autre personne (cela changerait la comparaison)."""
+        if row is None or row["coder_id"] == self.db.active_coder():
+            return True
+        return QMessageBox.question(self, tr("Codage d'une autre personne"), trf(
+            "« {0} » a été codé par {1}. Le modifier ou le supprimer changera ses codages. Continuer ?",
+            row["name"], row["coder"])) == QMessageBox.StandardButton.Yes
 
     # ================================================================== tutoriel
     def _build_tutorial(self):
@@ -1170,7 +1377,7 @@ class MainWindow(QMainWindow):
             self.current_doc_kind = "media"
             path = doc["media_path"]
             if not os.path.exists(path):
-                QMessageBox.warning(self, tr("Fichier introuvable"), trf("Le fichier multimédia est introuvable :\n{0}", path))
+                path = self._locate_media(doc) or path
             self._shown_note_id = None
             self.video_view.clear_drawings()
             url = QUrl.fromLocalFile(path)
@@ -1196,6 +1403,25 @@ class MainWindow(QMainWindow):
             self._text_media_id = self._media_of_transcript(doc)
             self.btn_listen.setVisible(self._text_media_id is not None)
             self.tabs.setCurrentIndex(TAB_TEXT)
+
+    def _locate_media(self, doc):
+        """Média déplacé, ou projet venu d'un autre ordinateur : cherche à côté du projet, puis demande où il est."""
+        name = re.split(r"[\\/]", doc["media_path"])[-1]
+        folder = os.path.dirname(os.path.abspath(self.db_path))
+        path = os.path.join(folder, name or doc["name"])
+        # copie anonymisée : le lien a été retiré ; on ne reprend jamais seul un original trouvé à côté
+        if not name or not os.path.exists(path):
+            if QMessageBox.question(self, tr("Fichier introuvable"), trf(
+                    "Le fichier multimédia est introuvable :\n{0}\n\nVoulez-vous indiquer où il se trouve ?",
+                    doc["media_path"] or doc["name"])) != QMessageBox.StandardButton.Yes:
+                return None
+            exts = VIDEO_EXT if doc["kind"] == "video" else AUDIO_EXT
+            path, _ = QFileDialog.getOpenFileName(self, trf("Où se trouve {0} ?", name or doc["name"]), folder,
+                                                  tr("Médias") + " (" + " ".join(f"*{e}" for e in sorted(exts)) + ")")
+            if not path:
+                return None
+        self.db.set_media_path(doc["id"], path)
+        return path
 
     def load_text_document(self, content):
         ed = self.editor
@@ -1444,6 +1670,8 @@ class MainWindow(QMainWindow):
         return menu
 
     def remove_code(self, editor, doc_id, code_id):
+        if not self._may_change(self.db.get_code(code_id)):
+            return
         self.db.delete_code(code_id)
         self.apply_highlights(editor, doc_id)
         self.refresh_tree()
@@ -1461,10 +1689,11 @@ class MainWindow(QMainWindow):
             ed, doc_id = self.editor, self.current_doc_id
         doc = ed.document()
         spans = []                                       # (début, fin, thème)
+        show_who = self.db.show_all_coders() and len(self.db.get_coders()) > 1
         n_chars = doc.characterCount() - 1
         for row in self.db.get_codes(doc_id):
             seg = (row["segment"] or "").replace("\u2029", "\n").strip()
-            name = row["name"]
+            name = (row["name"], row["coder"]) if show_who else (row["name"], None)
             if row["start_pos"] is not None and row["end_pos"] <= n_chars:
                 c = QTextCursor(doc)
                 c.setPosition(row["start_pos"])
@@ -1499,11 +1728,12 @@ class MainWindow(QMainWindow):
             clear.setToolTip("")
             cursor.select(QTextCursor.SelectionType.Document)
             cursor.mergeCharFormat(clear)
-            for a, b, names in self._overlap_segments(spans):
+            for a, b, pairs in self._overlap_segments(spans):
+                names = {n for n, _coder in pairs}
                 cols = sorted({theme_color_of(colors, n) or default for n in names})
                 fmt = QTextCharFormat()
                 fmt.setBackground(QColor(default) if cols == [default] else highlight_color(cols))
-                fmt.setToolTip("\n".join(sorted(names, key=str.casefold)))
+                fmt.setToolTip("\n".join(sorted((f"{n} ({c})" if c else n for n, c in pairs), key=str.casefold)))
                 if len(names) > 1:
                     fmt.setUnderlineStyle(QTextCharFormat.UnderlineStyle.DotLine)
                     fmt.setUnderlineColor(QColor(theme.color("strong")))
@@ -1624,11 +1854,13 @@ class MainWindow(QMainWindow):
                         "note": tr("piste de suivi automatique")} for t in self._tracks]
         self.timeline.set_codes(self._notes_cache, self._derived_cache + track_marks)
         self._fit_timeline_height()
+        show_who = self.db.show_all_coders() and len(self.db.get_coders()) > 1
         n_int = sum(1 for r in self._notes_cache if r["end_ms"] is not None)
         self.tl_info.setText(trf("{0} annotation(s), dont {1} intervalle(s)", len(self._notes_cache), n_int)
                              if self._notes_cache else "")
         for r in self._notes_cache:
-            item = QListWidgetItem(f"[{time_span(r['timestamp'], r['end_ms'])}] {r['name']} : {r['note'] or ''}")
+            by = f" ({r['coder']})" if show_who else ""
+            item = QListWidgetItem(f"[{time_span(r['timestamp'], r['end_ms'])}] {r['name']}{by} : {r['note'] or ''}")
             item.setData(Qt.UserRole, r["id"])
             color = self._drawing_color(r["drawing_data"])
             if color:
@@ -1750,7 +1982,8 @@ class MainWindow(QMainWindow):
             self.player.setPosition(start)
 
     def _on_timeline_span(self, note_id, start, end):
-        self.db.update_video_code_span(note_id, start, None if end < 0 else end)
+        if self._may_change(self.db.get_video_code(note_id)):
+            self.db.update_video_code_span(note_id, start, None if end < 0 else end)
         self.refresh_media_notes()
 
     def _notes_menu(self, pos):
@@ -1771,7 +2004,7 @@ class MainWindow(QMainWindow):
 
     def edit_media_note(self, note_id):
         row = self.db.get_video_code(note_id)
-        if row is None:
+        if row is None or not self._may_change(row):
             return
         dlg = AnnotationDialog(self.db.get_theme_names(), self,
                                tr("Annotation à ") + time_span(row["timestamp"], row["end_ms"]))
@@ -1787,7 +2020,7 @@ class MainWindow(QMainWindow):
 
     def delete_media_note(self, note_id):
         row = self.db.get_video_code(note_id)
-        if row is None:
+        if row is None or not self._may_change(row):
             return
         ok = QMessageBox.question(self, tr("Supprimer l'annotation"),
                                   trf("Supprimer l'annotation « {0} » à {1} ?", row["name"],

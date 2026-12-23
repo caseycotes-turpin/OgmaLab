@@ -17,7 +17,7 @@ import mcp_tools
 
 OLLAMA_URL = "http://localhost:11434/api/generate"
 OLLAMA_MODEL = "llama3"
-APP_VERSION = "1.2.0"
+APP_VERSION = "1.3.0"
 # Adresse de vérification des mises à jour. Vide = aucune vérification. Deux formats acceptés :
 # l'API GitHub « releases/latest » (tag_name, html_url) ou un JSON {"version": "1.2.0", "url": "..."}.
 UPDATE_URL = "https://api.github.com/repos/caseycotes-turpin/OgmaLab/releases/latest"
@@ -488,6 +488,38 @@ class TrackWorker(QThread):
             return
         result["cancelled"] = self._cancel
         self.done.emit(result)
+
+
+class CancellableWorker(QThread):
+    """Exécute func(progress, cancelled) hors du fil de l'interface. Un calcul arrêté émet `cancelled`, pas `done`."""
+    progress = Signal(int, int)
+    done = Signal(object)
+    error = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, func, parent=None):
+        super().__init__(parent)
+        self.func, self._stop = func, False
+
+    def cancel(self):
+        self._stop = True
+
+    def _stopped(self):
+        return self._stop or self.isInterruptionRequested()
+
+    def run(self):
+        try:
+            result = self.func(self.progress.emit, self._stopped)
+        except Exception as exc:          # message à l'utilisateur ; un arrêt demandé n'est pas une erreur
+            if self._stopped():
+                self.cancelled.emit()
+            else:
+                self.error.emit(str(exc) or exc.__class__.__name__)
+            return
+        if self._stopped():
+            self.cancelled.emit()
+        else:
+            self.done.emit(result)
 
 
 class SyncWorker(QThread):

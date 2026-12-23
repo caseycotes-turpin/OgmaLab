@@ -179,14 +179,22 @@ class MultimodalWorkspace(QWidget):
         else:
             self.player.setSource(QUrl())
             self.video_view.setVisible(doc is not None)
-        self._codes = list(self.db.get_video_codes(self.ref_doc_id)) if doc is not None else []
-        self.timeline.set_codes([], [{"id": c["id"], "name": c["name"], "timestamp": int(c["timestamp"]),
-                                      "end_ms": c["end_ms"], "note": c["note"] or ""} for c in self._codes])
+        self._load_codes(doc)
         self.members = [dict(m) for m in mm.load_sessions(self.db).get(mm.session_key(self.ref_doc_id), [])]
         for m in self.members:
             m["name"] = self._rec_name(m["kind"], m["rec_id"])
         self.members = [m for m in self.members if m["name"] is not None]
         self.position = 0
+        self._rebuild()
+
+    def _load_codes(self, doc):
+        self._codes = list(self.db.get_video_codes(self.ref_doc_id)) if doc is not None else []
+        self.timeline.set_codes([], [{"id": c["id"], "name": c["name"], "timestamp": int(c["timestamp"]),
+                                      "end_ms": c["end_ms"], "note": c["note"] or ""} for c in self._codes])
+
+    def reload_codes(self):
+        """Les codages visibles ont changé (autre personne) : la vidéo et les signaux affichés restent en place."""
+        self._load_codes(self.db.get_document(self.ref_doc_id) if self.ref_doc_id else None)
         self._rebuild()
 
     def _save(self):
